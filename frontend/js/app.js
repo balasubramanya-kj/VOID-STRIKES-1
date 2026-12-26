@@ -1,5 +1,5 @@
 /* VOID STRIKES 1 — lobby, profile, character selection/customization,
-   settings, multiplayer client (v1.5 gameplay upgrade) */
+   settings, multiplayer client (v1.7 smooth-60fps) */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -35,10 +35,15 @@
   var profile = load('vs1_profile', { name: 'PLAYER', xp: 0, kills: 0, matches: 0, wins: 0,
     character: 'raven', weapon: 'ar', mode: 'br', coins: 600, unlocked: ['raven'], custom: {}, mastery: {} });
   var settings = load('vs1_settings', { sensitivity: 1, music: 35, sfx: 80,
-    quality: 'medium', invertY: false, mute: false,
+    quality: 'medium', graphics: 'auto', fpsTarget: 60, resolution: 100,
+    invertY: false, mute: false,
     difficulty: 'normal', gyro: 'off', gyroSens: 1, gyroInvertY: false,
-    autoFire: false, showFps: false, btnSize: 100, btnOpacity: 92,
+    autoFire: false, showFps: true, btnSize: 100, btnOpacity: 92,
     leftHand: false });
+  /* v1.7: old stored settings have no graphics key -> Auto (smooth) */
+  if (!settings.graphics) settings.graphics = 'auto';
+  if (!settings.fpsTarget) settings.fpsTarget = 60;
+  if (!settings.resolution) settings.resolution = 100;
   function saveProfile() { try { localStorage.setItem('vs1_profile', JSON.stringify(profile)); } catch (e) {} }
   function saveSettings() { try { localStorage.setItem('vs1_settings', JSON.stringify(settings)); } catch (e) {} }
   function character() { return window.VSCharacters.byId(profile.character); }
@@ -159,8 +164,11 @@
   function animateBg() {
     if (!bgRunning) return;
     requestAnimationFrame(animateBg);
+    if (document.hidden || !$('lobby') || $('lobby').classList.contains('hidden')) return;
     var c = $('bgCanvas'), x = c.getContext('2d');
-    if (c.width !== innerWidth) { c.width = innerWidth; c.height = innerHeight; }
+    /* half-resolution background canvas: big fill-rate saving on phones */
+    var bw = Math.ceil(innerWidth / 2), bh = Math.ceil(innerHeight / 2);
+    if (c.width !== bw) { c.width = bw; c.height = bh; }
     var t = performance.now() / 1000, W = c.width, H = c.height;
     var grad = x.createLinearGradient(0, 0, 0, H);
     grad.addColorStop(0, '#05050a'); grad.addColorStop(0.62, '#14060a'); grad.addColorStop(1, '#2a0505');
@@ -239,7 +247,9 @@
     $('setSensitivity').value = settings.sensitivity;
     $('setMusic').value = settings.music;
     $('setSfx').value = settings.sfx;
-    $('setQuality').value = settings.quality;
+    $('setQuality').value = settings.graphics || 'auto';
+    $('setFpsTarget').value = String(settings.fpsTarget || 60);
+    $('setResolution').value = settings.resolution || 100;
     $('setInvertY').checked = settings.invertY;
     $('setMute').checked = settings.mute;
     $('setDifficulty').value = settings.difficulty || 'normal';
@@ -259,6 +269,7 @@
       $('gyroSensVal').textContent = '×' + Number(settings.gyroSens || 1).toFixed(1);
       $('btnSizeVal').textContent = (settings.btnSize || 100) + '%';
       $('btnOpacityVal').textContent = (settings.btnOpacity || 92) + '%';
+      $('resolutionVal').textContent = (settings.resolution || 100) + '%';
     };
     labels();
     $('setName').addEventListener('input', function () {
@@ -277,7 +288,15 @@
       window.VSAudio.unlock(); window.VSAudio.setSettings(settings); window.VSAudio.click();
     });
     $('setQuality').addEventListener('change', function () {
-      settings.quality = $('setQuality').value; saveSettings();
+      settings.graphics = $('setQuality').value;
+      settings.quality = settings.graphics === 'auto' ? 'medium' : settings.graphics;
+      saveSettings(); window.VSAudio.unlock(); window.VSAudio.uiConfirm();
+    });
+    $('setFpsTarget').addEventListener('change', function () {
+      settings.fpsTarget = Number($('setFpsTarget').value); saveSettings();
+    });
+    $('setResolution').addEventListener('input', function () {
+      settings.resolution = Number($('setResolution').value); saveSettings(); labels();
     });
     $('setInvertY').addEventListener('change', function () {
       settings.invertY = $('setInvertY').checked; saveSettings();
@@ -853,16 +872,17 @@
   function viewed() { return CHARACTERS[viewIndex]; }
   function isUnlocked(id) { return profile.unlocked.indexOf(id) >= 0; }
   function previewPixelRatio() {
-    var cap = settings.quality === 'low' ? 1 : settings.quality === 'high' ? 2 : 1.5;
+    var g = settings.graphics || 'auto';
+    var cap = g === 'low' ? 0.85 : g === 'high' ? 1.75 : g === 'medium' ? 1.25 : 1.0;
     return Math.min(window.devicePixelRatio || 1, cap);
   }
 
   function initPreview() {
     if (preview.renderer || typeof THREE === 'undefined') return;
     var canvas = $('charCanvas');
-    preview.renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true, alpha: true });
+    preview.renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: !window.VSGame.isTouch(), alpha: true, powerPreference: 'high-performance' });
     preview.renderer.setPixelRatio(previewPixelRatio());
-    preview.renderer.shadowMap.enabled = settings.quality === 'high';
+    preview.renderer.shadowMap.enabled = settings.graphics === 'high' && !window.VSGame.isTouch();
     preview.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     preview.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     preview.renderer.toneMappingExposure = 1.05; // v1.2.2 middle ground (0.82 was silhouette-dark)
@@ -879,7 +899,7 @@
     // cinematic red + white lighting
     sc.add(new THREE.HemisphereLight(0xdfe6f2, 0x2a1212, 0.55));
     var key = new THREE.DirectionalLight(0xffffff, 2.1); key.position.set(-3, 5.5, 4.5); // front-left: face lit
-    key.castShadow = settings.quality === 'high';
+    key.castShadow = settings.graphics === 'high' && !window.VSGame.isTouch();
     key.shadow.mapSize.set(1024, 1024);
     sc.add(key);
     var spot = new THREE.SpotLight(0xffffff, 34, 18, 0.46, 0.65, 1.4);
@@ -960,7 +980,7 @@
       sc.add(pts);
       return pts;
     }
-    var lowQ = settings.quality === 'low';
+    var lowQ = settings.graphics !== 'high';
     preview.particles = makePoints(lowQ ? 90 : 220, 0.035, 0xff7a30, 0.85, true);
     preview.smoke = makePoints(lowQ ? 26 : 60, 0.55, 0x4a4a52, 0.038, false);
     // drag rotate with inertia / pinch + wheel zoom / flick to switch

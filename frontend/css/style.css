@@ -474,3 +474,8 @@ body.left-hand #joystick{right:calc(22px + env(safe-area-inset-right));left:auto
   .hud-bottom-left{bottom:calc(228px + env(safe-area-inset-bottom))}
   .hud-bottom-right{bottom:calc(228px + env(safe-area-inset-bottom))}
 }
+
+/* v1.7 perf: HUD containment + no backdrop blur cost on touch */
+#hud{contain:layout style}
+#crosshair,#compassStrip,#healthFill,#abilityFill{will-change:transform}
+@media (pointer:coarse){.topbar,.touch-btn,.tbtn{backdrop-filter:none!important}}

@@ -1,4 +1,4 @@
-/* VOID STRIKES 1 — Three.js third-person shooter engine (v1.6 mobile + shooting pipeline)
+/* VOID STRIKES 1 — Three.js third-person shooter engine (v1.7 smooth-60fps mobile performance)
    All geometry is procedural (primitives). No copyrighted assets.
    Modes: br | tdm | survival | zombie | training | multiplayer        */
 (function () {
@@ -282,24 +282,35 @@
      detail meshes (fingers, pouches, trims) once; hide them on distant
      bots/remotes or when auto-quality steps down. Player stays full. */
   function tagDetailMeshes(rig) {
-    var details = [];
+    var details = [], mids = [];
     rig.group.traverse(function (o) {
       if (o.isMesh && o.geometry) {
         if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
         var r = o.geometry.boundingSphere ? o.geometry.boundingSphere.radius : 1;
         var sc = Math.max(o.scale.x, o.scale.y, o.scale.z);
-        if (r * sc < 0.085) details.push(o);
+        var size = r * sc;
+        if (size < 0.09) details.push(o);
+        else if (size < 0.17) mids.push(o);
       }
     });
-    rig._detailMeshes = details;
+    rig._detailMeshes = details; rig._midMeshes = mids;
     return details.length;
   }
+  /* v1.7 aggressive mobile LOD: detail off beyond 9m on touch (was 26m),
+     mid parts off beyond 20m / when dynamic resolution steps down.
+     Player rig is never LOD'd. */
   function applyLod(rig, dist) {
     if (!rig._detailMeshes) tagDetailMeshes(rig);
-    var hide = dist > 26 || (S && S.qualStep >= 1 && dist > 13) || (S && S.qualStep >= 2);
-    if (rig._lodHidden === hide) return;
-    rig._lodHidden = hide;
-    rig._detailMeshes.forEach(function (m) { m.visible = !hide; });
+    var touch = isTouch(), step = S ? S.qualStep : 0;
+    var hideDetail = touch ? (dist > 9 || step >= 1)
+                           : (dist > 26 || (step >= 1 && dist > 13) || step >= 2);
+    var hideMid = touch ? (dist > 20 || step >= 2)
+                        : (dist > 40 || step >= 3);
+    var key = (hideDetail ? 1 : 0) + (hideMid ? 2 : 0);
+    if (rig._lodKey === key) return;
+    rig._lodKey = key;
+    rig._detailMeshes.forEach(function (m) { m.visible = !hideDetail; });
+    rig._midMeshes.forEach(function (m) { m.visible = !hideMid; });
   }
 
   function textSprite(text, color) {
@@ -343,7 +354,7 @@
     var zombie = mode === 'zombie';
     scene = new THREE.Scene();
     scene.background = new THREE.Color(zombie ? 0x0a120a : 0x0b0b12);
-    scene.fog = new THREE.Fog(zombie ? 0x0d140d : 0x14101c, 38, 145);
+    scene.fog = new THREE.Fog(zombie ? 0x0d140d : 0x14101c, isTouch() ? 30 : 38, isTouch() ? 105 : 145);
     /* gradient sky dome + stars (cheap, one draw call each) */
     (function () {
       var c = document.createElement('canvas'); c.width = 4; c.height = 256;
@@ -354,7 +365,7 @@
       var sky = new THREE.Mesh(new THREE.SphereGeometry(260, 20, 14),
         new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.BackSide, fog: false }));
       scene.add(sky);
-      var n = 420, pts = new Float32Array(n * 3);
+      var n = isTouch() ? 160 : 420, pts = new Float32Array(n * 3);
       for (var i = 0; i < n; i++) {
         var th = Math.random() * Math.PI * 2, ph = Math.random() * Math.PI * 0.42;
         pts[i * 3] = Math.cos(th) * Math.cos(ph) * 240;
@@ -398,6 +409,7 @@
     });
 
     S.obstacleMeshes = [];
+    var windowXforms = [];
     OBSTACLES.forEach(function (o, i) {
       var kind = o[5];
       var color = kind === 'building' ? (i % 2 ? 0x23232b : 0x2b2b33) : (kind === 'crate' ? 0x4a3421 : 0x2e2e36);
@@ -406,20 +418,15 @@
       m.position.set(o[0], o[4] / 2, o[1]);
       m.castShadow = true; m.receiveShadow = true;
       m.userData.obstacle = o; scene.add(m); S.obstacleMeshes.push(m);
-      if (kind === 'building') { // lit windows + red roof trim
+      if (kind === 'building') { // lit windows (instanced below) + roof trim
         var trim = new THREE.Mesh(new THREE.BoxGeometry(o[2] + 0.15, 0.22, o[3] + 0.15), trimMat);
         trim.position.set(o[0], o[4] + 0.1, o[1]); scene.add(trim);
-        var winMat = new THREE.MeshBasicMaterial({ color: zombie ? 0x7dff5e : 0xffc46b });
         for (var wy = 2; wy < o[4] - 1; wy += 2.2) {
           for (var wx = -o[2] / 2 + 1.4; wx < o[2] / 2 - 0.6; wx += 2.4) {
-            if (Math.random() < (isTouch() ? 0.72 : 0.45)) continue;
-            var win = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.0), winMat);
-            win.position.set(o[0] + wx, wy, o[1] + o[3] / 2 + 0.03); scene.add(win);
-            if (Math.random() < 0.6) {
-              var win2 = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.0), winMat);
-              win2.position.set(o[0] + wx, wy, o[1] - o[3] / 2 - 0.03);
-              win2.rotation.y = Math.PI; scene.add(win2);
-            }
+            if (Math.random() < (isTouch() ? 0.78 : 0.45)) continue;
+            windowXforms.push([o[0] + wx, wy, o[1] + o[3] / 2 + 0.03, 0]);
+            if (Math.random() < 0.6)
+              windowXforms.push([o[0] + wx, wy, o[1] - o[3] / 2 - 0.03, Math.PI]);
           }
         }
       }
@@ -428,16 +435,32 @@
         ct.position.set(o[0], o[4] - 0.05, o[1]); scene.add(ct);
       }
     });
-    /* street lamps (emissive heads, no extra point lights) + road props */
-    var poleMat = new THREE.MeshLambertMaterial({ color: 0x1c1c22 });
-    var lampMat = new THREE.MeshBasicMaterial({ color: zombie ? 0x7dff5e : 0xffc46b });
-    [[-16, -26], [16, -26], [-16, 22], [16, 22], [-34, -14], [34, 12], [0, -40], [0, 40]]
-      .forEach(function (lp) {
-        var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 5.4, 6), poleMat);
-        pole.position.set(lp[0], 2.7, lp[1]); scene.add(pole);
-        var head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), lampMat);
-        head.position.set(lp[0], 5.5, lp[1]); scene.add(head);
+    /* v1.7: ALL lit windows = ONE InstancedMesh (was 60-140 draw calls) */
+    if (windowXforms.length) {
+      var winInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.8, 1.0),
+        new THREE.MeshBasicMaterial({ color: zombie ? 0x7dff5e : 0xffc46b }),
+        windowXforms.length);
+      var m4 = new THREE.Matrix4(), q = new THREE.Quaternion(),
+          eu = new THREE.Euler(), one = new THREE.Vector3(1, 1, 1), pv = new THREE.Vector3();
+      windowXforms.forEach(function (w, wi) {
+        eu.set(0, w[3], 0); q.setFromEuler(eu); pv.set(w[0], w[1], w[2]);
+        m4.compose(pv, q, one); winInst.setMatrixAt(wi, m4);
       });
+      winInst.instanceMatrix.needsUpdate = true;
+      scene.add(winInst);
+    }
+    /* street lamps: 2 InstancedMeshes (was 16 draw calls), no point lights */
+    var lampSpots = [[-16, -26], [16, -26], [-16, 22], [16, 22], [-34, -14], [34, 12], [0, -40], [0, 40]];
+    var poleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.12, 5.4, 6),
+      new THREE.MeshLambertMaterial({ color: 0x1c1c22 }), lampSpots.length);
+    var headInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.34, 10, 8),
+      new THREE.MeshBasicMaterial({ color: zombie ? 0x7dff5e : 0xffc46b }), lampSpots.length);
+    var lm = new THREE.Matrix4();
+    lampSpots.forEach(function (lp, li) {
+      lm.makeTranslation(lp[0], 2.7, lp[1]); poleInst.setMatrixAt(li, lm);
+      lm.makeTranslation(lp[0], 5.5, lp[1]); headInst.setMatrixAt(li, lm);
+    });
+    scene.add(poleInst); scene.add(headInst);
   }
 
   function collide(pos, radius, feetY) {
@@ -506,7 +529,7 @@
     S.bots = S.bots.filter(function (b) { return b !== bot; });
   }
   function burst(pos, color, n) {
-    if (S.effects.length > (isTouch() ? 26 : 42)) return; // perf cap
+    if (S.effects.length > (isTouch() ? 14 : 42)) return; // perf cap
     if (isTouch()) n = Math.max(4, Math.round(n * (S.qualStep >= 1 ? 0.45 : 0.7)));
     var geo = new THREE.BufferGeometry();
     var pts = new Float32Array(n * 3), vel = [];
@@ -638,7 +661,13 @@
     $('abilityHudKey').style.color = ready || S.abilityT > 0 ? '#ffd23f' : '#9a9aa3';
     var ah = $('abilityHud'); if (ah) ah.classList.toggle('ready', ready);
   }
-  function updateHUD() {
+  var lastHudAt = 0, hudDirty = false;
+  function updateHUD(force) {
+    /* v1.7: HUD DOM writes throttled to ~15Hz (was on every event/frame);
+       the minimap tick flushes pending updates. */
+    var now = performance.now();
+    if (!force && now - lastHudAt < 66) { hudDirty = true; return; }
+    lastHudAt = now; hudDirty = false;
     var p = S.player, w = WEAPONS[S.weapon];
     $('healthFill').style.width = clamp(p.hp / p.maxHp * 100, 0, 100) + '%';
     $('healthText').textContent = Math.max(0, Math.ceil(p.hp));
@@ -1521,7 +1550,8 @@
       bobPhase: 0, sliding: false, slideT: 0, slideCd: 0, prevCrouch: false,
       recoilPitch: 0, recoilYaw: 0, bloom: 0, bloomRad: 0, shotIndex: 0, projectiles: [], switchT: 0, adsAmt: 0, shake: 0,
       grenades: 2, grenadeProjectiles: [], barrels: [], pickups: [], casings: [],
-      lastHurtAt: 0, fpsEma: 60, fpsT: 0, qualT: 0, qualStep: 0, flashT: 0,
+      lastHurtAt: 0, fpsEma: 60, frameMsEma: 16.7, fpsT: 0, qualT: 0, qualStep: 0, flashT: 0,
+      dynScale: 1, lastFrameAt: 0, frameAcc: 0,
       player: { hp: mode === 'multiplayer' ? 100 : character.hp,
                 maxHp: mode === 'multiplayer' ? 100 : character.hp, alive: true,
                 speed: 6.2 * character.speed, mesh: null, rig: null }
@@ -1531,15 +1561,21 @@
         antialias: !isTouch(), powerPreference: 'high-performance',
         stencil: false, depth: true });
     }
-    renderer.shadowMap.enabled = S.settings.quality === 'high' && !isTouch();
-    var dprCap = isTouch() ? (S.settings.quality === 'high' ? 1.5 : 1.25)
-                           : (S.settings.quality === 'high' ? 2 : 1.5);
-    S.basePixelRatio = S.settings.quality === 'low' ? 1 :
-      Math.min(window.devicePixelRatio || 1, dprCap);
+    /* v1.7 graphics: Auto starts LOW-MEDIUM on touch (DPR 1.0) and
+       dynamic resolution scales 0.6-1.0 by frame time to hold FPS. */
+    var gfx = S.settings.graphics || 'auto';
+    S.gfx = gfx;
+    renderer.shadowMap.enabled = gfx === 'high' && !isTouch();
+    var dprCap = isTouch()
+      ? (gfx === 'high' ? 1.25 : gfx === 'medium' ? 1.1 : gfx === 'low' ? 0.85 : 1.0)
+      : (gfx === 'high' ? 2 : gfx === 'low' ? 1 : 1.5);
+    var resScale = clamp(S.settings.resolution || 100, 50, 100) / 100;
+    S.basePixelRatio = Math.min(window.devicePixelRatio || 1, dprCap) * resScale;
+    S.dynScale = 1;
     renderer.setPixelRatio(S.basePixelRatio);
     S.vel = new THREE.Vector3();
     resize();
-    camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, 320);
+    camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, isTouch() ? 190 : 320);
     buildWorld(mode);
 
     charCycle = [];
@@ -1559,7 +1595,9 @@
     calibrateGyro();
     buildCompass(); updateCompass();
     var fc = $('fpsCounter');
-    if (fc) fc.classList.toggle('hidden', !S.settings.showFps);
+    /* FPS meter defaults ON for touch so players can see smoothness */
+    if (fc) fc.classList.toggle('hidden',
+      !(S.settings.showFps || (isTouch() && S.settings.showFps !== false)));
     var bg = $('btnGrenade');
     if (bg) bg.style.display = mode === 'multiplayer' ? 'none' : '';
 
@@ -1574,7 +1612,7 @@
     $('killFeed').innerHTML = '';
     $('endScreen').classList.add('hidden');
     $('pauseMenu').classList.add('hidden');
-    updateHUD(); drawMinimap();
+    updateHUD(true); drawMinimap();
     clock = new THREE.Clock();
     loop();
   }
@@ -1600,7 +1638,14 @@
   function loop() {
     raf = requestAnimationFrame(loop);
     if (!S || !scene) return;
-    var dt = Math.min(clock.getDelta(), 0.05);
+    var rawDt = clock.getDelta();
+    /* FPS target cap (30/60/120): accumulate so physics dt stays true */
+    var target = S.settings.fpsTarget || 60;
+    S.frameAcc += rawDt;
+    if (target < 120 && S.frameAcc < 1 / target - 0.0015) return;
+    var dt = Math.min(S.frameAcc, 0.05);
+    S.frameAcc = 0;
+    if (dt > 0) S.frameMsEma += (dt * 1000 - S.frameMsEma) * 0.06;
     if (S.running && !S.paused) update(dt);
     else if (S.ended) animateEnd(dt);
     renderer.render(scene, camera);
@@ -1776,22 +1821,27 @@
     S.bloom = spreadAngle(WEAPONS[S.weapon], S.bloomRad, {
       ads: aiming, crouch: S.crouching, airborne: !S.grounded,
       moving: S.moveSpeedNow > 1.4, sprinting: S.sprinting }) * 900;
-    var chEl = $('crosshair');
-    if (chEl) chEl.style.setProperty('--bloom',
-      clamp(S.bloom, 0, 26).toFixed(1) + 'px');
+    var bloomPx = Math.round(clamp(S.bloom, 0, 26) * 2) / 2;
+    if (bloomPx !== S._bloomPx) {
+      S._bloomPx = bloomPx;
+      var chEl = $('crosshair');
+      if (chEl) chEl.style.setProperty('--bloom', bloomPx + 'px');
+    }
     var camYaw = S.yaw + S.recoilYaw;
     var camPitch = clamp(S.pitch + S.recoilPitch, -1.25, 1.25);
     var dist = 5.2 + (2.1 - 5.2) * S.adsAmt;
     var bobAmt = S.grounded && !aiming ? clamp(S.moveSpeedNow / p.speed, 0, 1.5) : 0;
     var headY = (S.sliding ? 0.95 : S.crouching ? 1.22 : 1.72) +
       Math.sin(S.bobPhase * 2) * 0.035 * bobAmt - S.landDip;
-    var head = pos.clone().add(new THREE.Vector3(
-      Math.cos(S.bobPhase) * 0.02 * bobAmt, headY, 0));
-    var camOffset = new THREE.Vector3(
+    if (!S._tmpHead) { S._tmpHead = new THREE.Vector3(); S._tmpOff = new THREE.Vector3();
+      S._tmpRight = new THREE.Vector3(); S._tmpLook = new THREE.Vector3(); }
+    var head = S._tmpHead.set(pos.x + Math.cos(S.bobPhase) * 0.02 * bobAmt,
+      pos.y + headY, pos.z);
+    var camOffset = S._tmpOff.set(
       -Math.sin(camYaw) * Math.cos(camPitch),
       -Math.sin(camPitch) + 0.32,
       -Math.cos(camYaw) * Math.cos(camPitch)).multiplyScalar(dist);
-    var right = new THREE.Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
+    var right = S._tmpRight.set(-Math.cos(camYaw), 0, Math.sin(camYaw));
     camera.position.copy(head).add(camOffset)
       .add(right.multiplyScalar(0.85 + (0.55 - 0.85) * S.adsAmt));
     if (S.shake > 0.003) {
@@ -1800,7 +1850,7 @@
       S.shake *= Math.exp(-6 * dt);
     }
     if (camera.position.y < 0.45) camera.position.y = 0.45;
-    var look = head.clone().add(new THREE.Vector3(
+    var look = S._tmpLook.copy(head).add(S._tmpOff.set(
       Math.sin(camYaw) * Math.cos(camPitch), Math.sin(camPitch),
       Math.cos(camYaw) * Math.cos(camPitch)).multiplyScalar(12));
     camera.lookAt(look);
@@ -1902,8 +1952,10 @@
       }
     });
 
-    // effects
-    S.effects = S.effects.filter(function (e) {
+    // effects (in-place compaction, no per-frame array allocation)
+    var fxWrite = 0;
+    for (var fxI = 0; fxI < S.effects.length; fxI++) {
+      var e = S.effects[fxI];
       e.life -= dt;
       if (e.kind === 'particles') {
         var arr = e.obj.geometry.attributes.position.array;
@@ -1918,35 +1970,42 @@
       } else if (e.obj.material) e.obj.material.opacity = clamp(e.life / 0.07, 0, 1);
       if (e.life <= 0) {
         if (e.kind === 'tracer') e.obj.visible = false; // back to pool
-        else scene.remove(e.obj);
-        return false;
-      }
-      return true;
-    });
+        else { scene.remove(e.obj); if (e.obj.geometry) e.obj.geometry.dispose();
+               if (e.obj.material) e.obj.material.dispose(); }
+      } else S.effects[fxWrite++] = e;
+    }
+    S.effects.length = fxWrite;
 
     updateExplosives(dt);
     updateProjectiles(dt);
-    /* FPS meter + auto quality (step pixel ratio / shadows down if slow) */
+    /* FPS meter + DYNAMIC RESOLUTION: scale render res 0.6-1.0 by frame
+       time to hold the FPS target; qualStep drives LOD/particles. */
     if (dt > 0) S.fpsEma += ((1 / dt) - S.fpsEma) * 0.05;
     S.fpsT -= dt;
     if (S.fpsT <= 0) {
       S.fpsT = 0.5;
       var fEl = $('fpsCounter');
-      if (fEl && S.settings.showFps) fEl.textContent = Math.round(S.fpsEma) + ' FPS';
+      if (fEl && !fEl.classList.contains('hidden'))
+        fEl.textContent = Math.round(S.fpsEma) + ' FPS · ' +
+          (S.gfx === 'auto' ? 'AUTO ' + Math.round(S.dynScale * 100) + '%' : S.gfx.toUpperCase());
     }
     S.qualT += dt;
-    if (S.qualT > (isTouch() ? 1.2 : 2.5)) {
+    if (S.qualT > 0.75) {
       S.qualT = 0;
-      if (S.fpsEma < (isTouch() ? 50 : 45) && S.qualStep < 3) {
-        S.qualStep++;
-        renderer.setPixelRatio(Math.max(0.8, S.basePixelRatio - S.qualStep * 0.3));
-        if (S.qualStep >= 1) renderer.shadowMap.enabled = false;
-        resize();
-      } else if (S.fpsEma > 58 && S.qualStep > 0) {
-        S.qualStep--;
-        renderer.setPixelRatio(Math.max(0.8, S.basePixelRatio - S.qualStep * 0.3));
-        if (S.qualStep === 0 && S.settings.quality === 'high' && !isTouch())
-          renderer.shadowMap.enabled = true;
+      var targetMs = 1000 / (S.settings.fpsTarget || 60);
+      var changed = false;
+      if (S.gfx === 'auto') {
+        if (S.frameMsEma > targetMs * 1.12 && S.dynScale > 0.6) {
+          S.dynScale = Math.max(0.6, S.dynScale - 0.1); changed = true;
+        } else if (S.frameMsEma < targetMs * 0.82 && S.dynScale < 1) {
+          S.dynScale = Math.min(1, S.dynScale + 0.05); changed = true;
+        }
+      }
+      S.qualStep = S.dynScale <= 0.7 ? 3 : S.dynScale <= 0.8 ? 2 :
+                   S.dynScale <= 0.9 ? 1 : 0;
+      if (S.gfx === 'low') S.qualStep = Math.max(S.qualStep, 2);
+      if (changed) {
+        renderer.setPixelRatio(Math.max(0.5, S.basePixelRatio * S.dynScale));
         resize();
       }
     }
@@ -2013,7 +2072,8 @@
     }
     S.minimapTimer -= dt;
     if (S.minimapTimer <= 0) {
-      S.minimapTimer = 0.12; drawMinimap();
+      S.minimapTimer = 0.1; drawMinimap();
+      if (hudDirty) updateHUD(true);
       $('hudObjective').textContent = objectiveText();
       updateAbilityHud();
       $('healthFill').style.width = clamp(p.hp / p.maxHp * 100, 0, 100) + '%';
@@ -2306,6 +2366,10 @@
     S.paused = typeof force === 'boolean' ? force : !S.paused;
     firing = false;
     $('pauseMenu').classList.toggle('hidden', !S.paused);
+    var pp = $('pausePerf');
+    if (pp && S.paused) pp.textContent = Math.round(S.fpsEma) + ' FPS · Graphics ' +
+      (S.gfx || 'auto').toUpperCase() + ' · Resolution ' + Math.round(S.dynScale * 100) +
+      '% · Target ' + (S.settings.fpsTarget || 60) + ' FPS';
     if (S.paused && document.pointerLockElement) document.exitPointerLock();
     if (!S.paused) {
       clock.getDelta();
