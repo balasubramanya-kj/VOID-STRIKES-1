@@ -1,0 +1,186 @@
+# VOID STRIKES 1
+
+**ENTER THE BATTLE. BECOME THE LEGEND.**
+
+A 3D third-person browser shooter — black, dark grey and red. Built with
+HTML/CSS/JavaScript, Three.js for 3D, and a Python WebSocket server for
+online rooms. Every visual and sound is procedural/synthesized: **no
+copyrighted assets**.
+
+> VOID STRIKES 1 is a completely separate project from CHAOS X — its own
+> logo, website, server, files and identity.
+
+## Run it locally
+
+You need Python 3.10+ and an internet connection for the first load
+(Three.js comes from a CDN).
+
+```bash
+cd VOID-STRIKES-1
+pip install -r requirements.txt
+python backend/server.py
+```
+
+Then open **http://localhost:8765** in your browser.
+
+That single server serves the website, `/health`, and the multiplayer
+WebSocket (`/ws`) on one port. To play online with friends on the same
+Wi-Fi, they open `http://<your-PC-IP>:8765`, go to **ONLINE**, and join
+your room code.
+
+## Game modes (all playable in v1.0)
+
+| Mode | Players | How it works |
+|---|---|---|
+| Battle Royale | 8 fighters | You + 7 enemy bots, shrinking red zone damages anyone outside it, last one standing wins |
+| Team Deathmatch | 4 vs 4 | You + 3 ally bots vs 4 enemies, respawns, first squad to 10 eliminations |
+| Solo Survival | 1 vs waves | 5 waves of enemy bots, +30 HP between waves |
+| Zombie Apocalypse | Survival | 5 waves of fast melee zombies in toxic green dark |
+| Training Ground | Practice | 60 seconds vs moving targets, you take no damage, score chase |
+| Online rooms | 2–8 real players | Create/join by 6-character code, real-time movement, server-validated hits, chat, first to 10 kills |
+
+## Controls
+
+**PC:** WASD move · Shift sprint · Space jump · Ctrl (hold) / C (toggle)
+crouch · Mouse look (click to lock) · Click shoot · Right-mouse aim/zoom ·
+R reload · 1/2/3 switch weapon · **Q ability** · **B emote** · P or Esc pause
+
+**Mobile:** Left joystick to move · Drag right side to look ·
+FIRE / AIM / JUMP / RLD / WPN / CROUCH / ABILITY / EMOTE buttons
+
+## Operators (v1.2 character system)
+
+Eight **original** operators — not copied from any existing game — each with
+a distinct build, face, hairstyle, outfit and a balanced special ability
+(**Q** / ABILITY button, cooldown shown on the HUD):
+
+| Operator | Rarity | Signature weapon | Role | HP | Speed | Ability (cooldown) |
+|---|---|---|---|---|---|---|
+| GHOST | EPIC | VOID-SMG | Stealth assassin | 85 | 118% | PHANTOM STEP — speed + enemies miss more (22s) |
+| RAVEN | RARE | VOID-AR | Tactical soldier | 100 | 105% | RECON PULSE — reveal enemies on minimap (24s) |
+| VENOM | EPIC | VOID-SMG | Combat specialist | 105 | 100% | ADRENAL SURGE — heal 30 HP over 5s (26s) |
+| PHANTOM | LEGENDARY | VOID-LONGSHOT | Sniper expert | 90 | 102% | DEADEYE — near-zero spread, deeper zoom (24s) |
+| TITAN | MYTHIC | VOID-AR | Heavy armour | 150 | 85% | AEGIS SHIELD — 50-point shield (28s) |
+| NOVA | EPIC | VOID-SMG | Female commando | 95 | 112% | VOID DASH — forward dash + speed (18s) |
+| BLAZE | RARE | VOID-AR | Assault specialist | 110 | 108% | OVERDRIVE — faster fire + reload (24s) |
+| SHADOW | LEGENDARY | VOID-LONGSHOT | Silent warrior | 92 | 114% | SHADOW STRIKE — +25% damage (26s) |
+
+Armor, aim spread and stealth (how accurate enemy bots are against you)
+also differ per operator and are shown on the selection screen. No operator
+is a straight upgrade — speed/stealth trade against health/armor.
+
+**Selection screen (OPERATORS, redesigned in v1.2):** premium showcase
+with a much larger operator on a layered hologram platform — smooth 360°
+drag rotation with inertia, gentle auto-rotate when idle, scroll/pinch
+zoom, cinematic red + white lighting, ember/smoke particles and backdrop
+depth. The info panel shows rarity, biography, **operator level** (real
+per-operator mastery earned by playing matches as that operator — 300
+mastery XP per level), stat bars, ability + cooldown, signature weapon
+with working weapon-switch chips (sets your starting weapon), and unlock
+requirements. The 8-card operator collection (rarity, role, signature
+weapon, lock/price/equipped state) switches the preview instantly;
+arrows / ← → / flick also work. Animation preview buttons:
+idle/walk/run/sprint/shoot/reload/victory/emote. RAVEN is free; the rest cost
+**coins** earned from matches (15 per kill, 100 per win, 30 per loss —
+you start with 600). Your equipped operator appears in the lobby profile
+and in every match; bots use random distinct operators, and online
+players see each other's operator + customization.
+
+**Customization** (saved per operator in localStorage, visible in preview
+and in-game): outfit colour schemes, mask style, helmet/headgear, glove
+and boot colours, backpack, vest, weapon skins, and emotes
+(Victory Raise / Salute / Void Dance — **B** or EMOTE button in-game,
+cancelled by moving or shooting).
+
+**Animations** are a procedural rig shared by you, bots and online players:
+idle breathing, walk, run, sprint lean, jump, crouch, shooting recoil,
+reload (hand + magazine), weapon-hold poses per weapon, victory raise on
+the win screen, defeat fall, and emotes.
+
+> **Honest model note:** there are **no GLB/GLTF model files** in this
+> project (`models/` contains only a README) — no properly licensed
+> realistic character assets were available, and random downloads would
+> risk copyright/licence problems. The operators are original, detailed
+> procedural models built in code (v1.2: smoother capsule limbs, rounded
+> chest/shoulders, detailed faces with eyelids/cheekbones/lips, glove
+> fingers, rounded boots, layered vests/gear, fabric bump texture) with
+> realistic proportions. They are **not** photorealistic GLB scans. If you add your own properly
+> licensed `models/<operator-id>.glb` (e.g. `models/nova.glb`), the
+> selection screen loads it for the preview via GLTFLoader and falls back
+> to the procedural model if anything fails — see `models/README.md`.
+> In-game characters always use the procedural rig so animations,
+> customization and performance stay consistent.
+
+**Weapons:** VOID-AR auto rifle · VOID-SMG rapid fire · VOID-LONGSHOT
+sniper (85 damage, deep zoom). Pick a starting weapon in the ARMORY;
+switch any time with 1/2/3. Weapon skins come from operator customization.
+
+Profile (name, level/XP, coins, unlocks, customization, per-operator
+mastery, kills, matches,
+wins) and settings (sensitivity, music/SFX volume, graphics quality,
+invert Y, mute) are saved in your browser's localStorage. v1.0 profiles
+migrate automatically (VANGUARD → RAVEN; GHOST/TITAN stay unlocked free).
+
+## Multiplayer architecture (honest scope)
+
+`backend/server.py` (Python + `websockets`) hosts rooms of 2–8 players.
+Clients stream position/rotation; the **server owns health, kills and
+score** and validates every hit claim (weapon cooldown, range from
+server-known positions, same room, both alive) before applying damage,
+then broadcasts hit/death/respawn. Dead players respawn after 3 seconds;
+first to 10 kills wins the room match.
+
+What multiplayer is **not** yet: a full online battle royale with
+loot/zone sync — that is the v1.3–1.4 roadmap below. Online play today is
+a real-time arena deathmatch in the same VOID CITY map. Operator +
+customization sync to the room (server-whitelisted), and crouch/emote/
+ability/firing animation state syncs too. Online health is 100 for every
+operator and heal/shield/damage-bonus abilities are visual-only online,
+because the server owns health and damage — nobody can cheat stats.
+
+## Deploy publicly on Render (free)
+
+1. Create a **new** GitHub repository, e.g. `VOID-STRIKES-1`, and push
+   this folder to it (keep it separate from any CHAOS X repo).
+2. On [render.com](https://render.com): **New → Blueprint**, connect the
+   repo. Render reads `render.yaml` (service `void-strikes-1`, free plan).
+3. Deploy. Your game goes live at `https://void-strikes-1.onrender.com`
+   (HTTPS + secure WebSocket `wss://` work automatically because the
+   client connects to the same host).
+4. Note: the free plan sleeps after inactivity, so the first visit can
+   take ~30–60 seconds to wake up.
+
+## Project structure
+
+```
+VOID-STRIKES-1/
+├── frontend/          index.html, css/, js/ (app, characters, game, audio)
+├── backend/           server.py (static + /health + WebSocket rooms)
+├── assets/ models/ sounds/ maps/   README notes (procedural; optional .glb previews)
+├── tests/             test_multiplayer.py (two-client WebSocket test)
+├── requirements.txt   websockets
+└── render.yaml        Render Blueprint (free plan)
+```
+
+## Tests
+
+```bash
+PORT=8899 python backend/server.py &        # terminal 1
+VS1_PORT=8899 python tests/test_multiplayer.py
+```
+
+Checks `/health`, the lobby page, room create/join, position sync,
+server-validated damage, cooldown + range rejection, and chat.
+
+## Roadmap
+
+| Version | Features |
+|---|---|
+| 1.0 | Homepage + playable 3D shooter (incl. online rooms) |
+| 1.1 | 8-operator 3D character selection, customization, abilities, emotes |
+| 1.2 | Premium Operators screen redesign: showcase, collection cards, rarity/biography/mastery, signature weapons, smoother models |
+| 1.2.1 | Operators visual polish: framing (full body + platform), darker cinematic lighting (ACES, no cone wash), deeper outfit/weapon colours (BLAZE EMBER), serious faces, slimmer proportions (this release) |
+| 1.3 | Full multiplayer polish (matchmaking, rematch, leaderboards) |
+| 1.4 | Online Battle Royale (zone + loot sync) |
+| 1.5 | Mobile support polish |
+| 2.0 | Advanced maps + vehicles |

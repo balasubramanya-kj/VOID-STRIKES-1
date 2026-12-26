@@ -1,0 +1,12 @@
+# VOID STRIKES 1 — Render Blueprint (separate service from CHAOS X)
+services:
+  - type: web
+    name: void-strikes-1
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python backend/server.py
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"

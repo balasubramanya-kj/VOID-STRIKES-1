@@ -1,0 +1,16 @@
+VOID STRIKES 1 - ONE ZIP, ONE COMMAND
+======================================
+Everything (latest v1.2.2: lobby, 5 modes, 8 operators, customization,
+abilities, online rooms) is inside this ONE zip. Ignore/delete all older
+VOID_STRIKES zip files.
+
+EASIEST (Windows): extract this zip, open the VOID-STRIKES-1 folder,
+double-click  RUN_VOID_STRIKES_1.bat
+It stops any old server, installs what is needed, opens the game at
+http://localhost:8765 and starts the server. Keep that window open.
+
+ONE COMMAND (PowerShell, after downloading the zip):
+Get-NetTCPConnection -LocalPort 8765 -State Listen -EA SilentlyContinue | % { Stop-Process -Id $_.OwningProcess -Force -EA SilentlyContinue }; Expand-Archive -Force $HOME\Downloads\VOID_STRIKES_1_FINAL.zip $HOME\Downloads\VOID_STRIKES_1_FINAL; cd $HOME\Downloads\VOID_STRIKES_1_FINAL\VOID-STRIKES-1; .\RUN_VOID_STRIKES_1.bat
+
+ONE FILE (no server): double-click VOID_STRIKES_1_ONE_FILE.html
+Single-player modes work. Online rooms need the .bat server above.

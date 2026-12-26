@@ -1,0 +1,319 @@
+#!/usr/bin/env python3
+"""
+VOID STRIKES 1 — multiplayer + static file server (v1.1)
+
+One process, one port (PORT env, default 8765):
+  - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
+  - HTTP  GET /health      -> {"status":"ok", ...}
+  - WS    /ws              -> rooms, position sync, server-validated hits
+
+Rooms hold 2-8 players. The server owns health, kills and score:
+clients only *claim* a hit (target id + weapon); the server checks the
+weapon cooldown, range (from server-known positions), room membership
+and that both players are alive before applying damage.
+
+Run locally:  python backend/server.py   then open http://localhost:8765
+This project is completely separate from CHAOS X.
+"""
+import asyncio
+import json
+import mimetypes
+import os
+import random
+import string
+import time
+import uuid
+from pathlib import Path
+
+import websockets
+
+try:  # websockets >= 13 (asyncio implementation)
+    from websockets.asyncio.server import serve
+    from websockets.http11 import Response
+    from websockets.datastructures import Headers
+except ImportError:  # pragma: no cover - older websockets
+    from websockets.server import serve  # type: ignore
+    from websockets.http import HTTPResponse as Response  # type: ignore
+    from websockets.datastructures import Headers  # type: ignore
+
+ROOT = Path(__file__).resolve().parent.parent
+FRONTEND = ROOT / "frontend"
+PORT = int(os.environ.get("PORT", "8765"))
+MAX_PLAYERS = 8
+
+# Server-side weapon table — the client cannot invent damage values.
+WEAPONS = {
+    "ar":     {"damage": 18, "cooldown": 0.11, "range": 90},
+    "smg":    {"damage": 11, "cooldown": 0.06, "range": 60},
+    "sniper": {"damage": 85, "cooldown": 1.05, "range": 160},
+}
+SPAWNS = [(-38, -38), (38, -38), (-38, 38), (38, 38),
+          (0, -42), (0, 42), (-42, 0), (42, 0)]
+
+# v1.1 operators + customization whitelists (server clamps everything;
+# clients cannot invent characters, skins or stats). Online health is
+# 100 for every operator so no character is overpowered in rooms.
+CHARACTERS = {"ghost", "raven", "venom", "phantom",
+              "titan", "nova", "blaze", "shadow"}
+LEGACY_CHARACTERS = {"vanguard": "raven"}
+CUSTOM_OPTIONS = {
+    "outfit": {"signature", "void", "stealth", "desert", "jungle",
+               "arctic", "toxic", "royal", "crimson", "ember"},
+    "mask": {"default", "none", "half", "full", "visor", "fang"},
+    "helmet": {"default", "none", "cap", "helmet", "hood", "headset"},
+    "gloves": {"black", "red", "tan", "olive", "white", "blue"},
+    "boots": {"black", "red", "tan", "olive", "white", "blue"},
+    "backpack": {"default", "none", "small", "large"},
+    "vest": {"default", "light", "heavy"},
+    "weaponSkin": {"void", "gold", "crimson", "frost", "toxic", "carbon"},
+    "emote": {"victory", "salute", "dance"},
+}
+CUSTOM_DEFAULTS = {"outfit": "signature", "mask": "default", "helmet": "default",
+                   "gloves": "black", "boots": "black", "backpack": "default",
+                   "vest": "default", "weaponSkin": "void", "emote": "victory"}
+
+
+def clean_character(value):
+    value = LEGACY_CHARACTERS.get(value, value)
+    return value if value in CHARACTERS else "raven"
+
+
+def clean_custom(value):
+    value = value if isinstance(value, dict) else {}
+    return {key: (value.get(key) if value.get(key) in options else CUSTOM_DEFAULTS[key])
+            for key, options in CUSTOM_OPTIONS.items()}
+
+
+class Player:
+    def __init__(self, ws, name, character, custom=None):
+        self.id = uuid.uuid4().hex[:8]
+        self.ws = ws
+        self.name = "".join(c for c in str(name)[:20] if c not in "<>&\"'").strip() or "PLAYER"
+        self.character = clean_character(character)
+        self.custom = clean_custom(custom)
+        self.act = 0  # animation bits: 1 crouch, 2 emote, 4 ability, 8 firing
+        self.x, self.y, self.z, self.ry = 0.0, 0.0, 0.0, 0.0
+        self.hp = 100
+        self.kills = 0
+        self.deaths = 0
+        self.alive = True
+        self.last_shot = 0.0
+        self.room = None
+
+    def public(self):
+        return {"id": self.id, "name": self.name, "character": self.character,
+                "custom": self.custom, "act": self.act,
+                "x": self.x, "y": self.y, "z": self.z, "ry": self.ry,
+                "hp": self.hp, "kills": self.kills, "deaths": self.deaths,
+                "alive": self.alive}
+
+
+class Room:
+    def __init__(self, code):
+        self.code = code
+        self.players = {}  # id -> Player
+        self.started = False
+
+
+rooms = {}
+
+
+def new_code():
+    while True:
+        code = "".join(random.choices(string.ascii_uppercase + string.digits, k=6))
+        if code not in rooms:
+            return code
+
+
+async def send(player, payload):
+    try:
+        await player.ws.send(json.dumps(payload))
+    except Exception:
+        pass
+
+
+async def broadcast(room, payload, exclude=None):
+    msg = json.dumps(payload)
+    for p in list(room.players.values()):
+        if exclude is not None and p.id == exclude:
+            continue
+        try:
+            await p.ws.send(msg)
+        except Exception:
+            pass
+
+
+def place_at_spawn(player, room):
+    idx = list(room.players).index(player.id) % len(SPAWNS)
+    player.x, player.z = SPAWNS[idx]
+    player.y = 0.0
+
+
+async def handle_shoot(player, msg):
+    room = player.room
+    if room is None or not player.alive:
+        return
+    weapon = WEAPONS.get(msg.get("weapon", "ar"))
+    target = room.players.get(msg.get("targetId", ""))
+    if weapon is None or target is None or target.id == player.id or not target.alive:
+        await send(player, {"type": "shot_rejected", "reason": "invalid target"})
+        return
+    now = time.monotonic()
+    if now - player.last_shot < weapon["cooldown"]:
+        await send(player, {"type": "shot_rejected", "reason": "cooldown"})
+        return
+    dist = ((player.x - target.x) ** 2 + (player.z - target.z) ** 2) ** 0.5
+    if dist > weapon["range"]:
+        await send(player, {"type": "shot_rejected", "reason": "out of range"})
+        return
+    player.last_shot = now
+    target.hp -= weapon["damage"]
+    await broadcast(room, {"type": "hit", "targetId": target.id,
+                           "shooterId": player.id, "damage": weapon["damage"],
+                           "hp": max(target.hp, 0)})
+    if target.hp <= 0:
+        target.hp = 0
+        target.alive = False
+        target.deaths += 1
+        player.kills += 1
+        await broadcast(room, {"type": "death", "targetId": target.id,
+                               "killerId": player.id,
+                               "scores": {p.id: {"kills": p.kills, "deaths": p.deaths}
+                                          for p in room.players.values()}})
+        asyncio.create_task(respawn(target, room))
+
+
+async def respawn(player, room):
+    await asyncio.sleep(3)
+    if player.room is not room or player.id not in room.players:
+        return
+    player.hp = 100
+    player.alive = True
+    place_at_spawn(player, room)
+    await broadcast(room, {"type": "respawn", "playerId": player.id,
+                           "x": player.x, "y": player.y, "z": player.z, "hp": 100})
+
+
+async def handler(ws):
+    player = None
+    try:
+        async for raw in ws:
+            try:
+                msg = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            kind = msg.get("type")
+
+            if kind in ("create", "join") and player is None:
+                if kind == "create":
+                    room = Room(new_code())
+                    rooms[room.code] = room
+                else:
+                    room = rooms.get(str(msg.get("code", "")).strip().upper())
+                    if room is None:
+                        await ws.send(json.dumps({"type": "error", "message": "Room not found. Check the code."}))
+                        continue
+                    if len(room.players) >= MAX_PLAYERS:
+                        await ws.send(json.dumps({"type": "error", "message": "Room is full (8 players)."}))
+                        continue
+                player = Player(ws, msg.get("name", "PLAYER"),
+                                msg.get("character", "raven"), msg.get("custom"))
+                player.room = room
+                room.players[player.id] = player
+                place_at_spawn(player, room)
+                await send(player, {"type": "created" if kind == "create" else "joined",
+                                    "code": room.code, "playerId": player.id,
+                                    "players": [p.public() for p in room.players.values()]})
+                await broadcast(room, {"type": "player_joined", "player": player.public()},
+                                exclude=player.id)
+
+            elif player is None:
+                await ws.send(json.dumps({"type": "error", "message": "Create or join a room first."}))
+
+            elif kind == "state":
+                try:
+                    player.x = max(-60.0, min(60.0, float(msg.get("x", player.x))))
+                    player.y = max(0.0, min(20.0, float(msg.get("y", player.y))))
+                    player.z = max(-60.0, min(60.0, float(msg.get("z", player.z))))
+                    player.ry = float(msg.get("ry", player.ry))
+                    player.act = max(0, min(15, int(msg.get("act", 0))))
+                except (TypeError, ValueError):
+                    continue
+                await broadcast(player.room,
+                                {"type": "state", "playerId": player.id,
+                                 "x": player.x, "y": player.y, "z": player.z,
+                                 "ry": player.ry, "act": player.act},
+                                exclude=player.id)
+
+            elif kind == "shoot":
+                await handle_shoot(player, msg)
+
+            elif kind == "start":
+                player.room.started = True
+                await broadcast(player.room, {"type": "match_started", "code": player.room.code})
+
+            elif kind == "chat":
+                text = str(msg.get("text", ""))[:200].strip()
+                if text:
+                    await broadcast(player.room, {"type": "chat", "from": player.name, "text": text})
+
+            elif kind == "ping":
+                await send(player, {"type": "pong"})
+    except websockets.exceptions.ConnectionClosed:
+        pass
+    finally:
+        if player is not None and player.room is not None:
+            room = player.room
+            room.players.pop(player.id, None)
+            if room.players:
+                await broadcast(room, {"type": "player_left", "playerId": player.id, "name": player.name})
+            else:
+                rooms.pop(room.code, None)
+
+
+def http_response(status, body, content_type):
+    if isinstance(body, str):
+        body = body.encode()
+    headers = Headers([("Content-Type", content_type),
+                       ("Content-Length", str(len(body))),
+                       ("Cache-Control", "no-cache")])
+    try:
+        return Response(status, "OK" if status == 200 else "Error", headers, body)
+    except TypeError:  # older websockets signature
+        return Response(status, headers, body)  # type: ignore
+
+
+def process_request(connection, request):
+    """Serve the frontend + /health over HTTP; let /ws upgrade to WebSocket."""
+    path = request.path.split("?")[0]
+    if path == "/ws":
+        return None  # continue WebSocket handshake
+    if path == "/health":
+        body = json.dumps({"status": "ok", "game": "VOID STRIKES 1",
+                           "version": "1.2.2", "rooms": len(rooms),
+                           "players": sum(len(r.players) for r in rooms.values())})
+        return http_response(200, body, "application/json")
+    if path.startswith("/models/") and path.endswith((".glb", ".gltf")):
+        models_dir = (ROOT / "models").resolve()
+        target = (models_dir / Path(path).name).resolve()
+        if models_dir not in target.parents or not target.is_file():
+            return http_response(404, "Not found", "text/plain")
+        return http_response(200, target.read_bytes(), "model/gltf-binary")
+    rel = "index.html" if path in ("/", "") else path.lstrip("/")
+    target = (FRONTEND / rel).resolve()
+    if FRONTEND.resolve() not in target.parents and target != FRONTEND.resolve():
+        return http_response(404, "Not found", "text/plain")
+    if not target.is_file():
+        return http_response(404, "Not found", "text/plain")
+    ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+    return http_response(200, target.read_bytes(), ctype)
+
+
+async def main():
+    async with serve(handler, "0.0.0.0", PORT, process_request=process_request):
+        print(f"VOID STRIKES 1 server on http://0.0.0.0:{PORT}  (ws path: /ws)", flush=True)
+        await asyncio.Future()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

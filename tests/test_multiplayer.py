@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Two-client WebSocket test for VOID STRIKES 1.
+
+Usage: start the server first, then:
+    VS1_PORT=8899 python tests/test_multiplayer.py
+Checks: room create, join by code, position sync, server-validated
+shot (health drops by the server's damage value), cooldown rejection,
+chat, and /health over HTTP.
+"""
+import asyncio
+import json
+import os
+import urllib.request
+
+import websockets
+
+PORT = os.environ.get("VS1_PORT", "8765")
+BASE = f"http://127.0.0.1:{PORT}"
+WS = f"ws://127.0.0.1:{PORT}/ws"
+
+
+async def recv_type(ws, wanted, timeout=5):
+    """Read messages until one of `wanted` types arrives."""
+    while True:
+        msg = json.loads(await asyncio.wait_for(ws.recv(), timeout))
+        if msg.get("type") in wanted:
+            return msg
+
+
+async def main():
+    with urllib.request.urlopen(BASE + "/health", timeout=5) as r:
+        health = json.loads(r.read())
+        assert r.status == 200 and health["status"] == "ok", health
+        print("PASS /health:", health)
+    with urllib.request.urlopen(BASE + "/", timeout=5) as r:
+        html = r.read().decode()
+        assert r.status == 200 and "VOID STRIKES" in html
+        print("PASS / serves lobby HTML (%d bytes)" % len(html))
+
+    async with websockets.connect(WS) as a, websockets.connect(WS) as b:
+        await a.send(json.dumps({"type": "create", "name": "ALPHA", "character": "nova",
+                                 "custom": {"outfit": "arctic", "mask": "visor",
+                                            "weaponSkin": "gold", "emote": "dance",
+                                            "gloves": "HACKED"}}))
+        created = await recv_type(a, {"created"})
+        code, a_id = created["code"], created["playerId"]
+        print("PASS room created:", code)
+
+        await b.send(json.dumps({"type": "join", "code": code, "name": "BRAVO",
+                                 "character": "titan",
+                                 "custom": {"helmet": "hood", "vest": "heavy"}}))
+        joined = await recv_type(b, {"joined"})
+        b_id = joined["playerId"]
+        assert len(joined["players"]) == 2
+        joined_evt = await recv_type(a, {"player_joined"})
+        assert joined_evt["player"]["name"] == "BRAVO"
+        print("PASS join by code + player_joined broadcast")
+
+        # v1.1: character + customization sync, invalid values clamped
+        alpha = [pl for pl in joined["players"] if pl["name"] == "ALPHA"][0]
+        assert alpha["character"] == "nova", alpha
+        assert alpha["custom"]["outfit"] == "arctic", alpha
+        assert alpha["custom"]["weaponSkin"] == "gold", alpha
+        assert alpha["custom"]["gloves"] == "black", alpha  # "HACKED" rejected
+        assert joined_evt["player"]["character"] == "titan", joined_evt
+        assert joined_evt["player"]["custom"]["vest"] == "heavy", joined_evt
+        print("PASS character/customization sync + server clamping")
+
+        # position sync: A moves, B must receive it
+        await a.send(json.dumps({"type": "state", "x": 5, "y": 0, "z": 5, "ry": 1.2, "act": 9}))
+        state = await recv_type(b, {"state"})
+        assert state["playerId"] == a_id and state["x"] == 5 and state["z"] == 5, state
+        assert state["act"] == 9, state  # crouch + firing animation bits
+        print("PASS position sync:", state)
+
+        # B stands next to A, A shoots B with the sniper (server damage = 85)
+        await b.send(json.dumps({"type": "state", "x": 7, "y": 0, "z": 5, "ry": 0}))
+        await recv_type(a, {"state"})
+        await a.send(json.dumps({"type": "shoot", "targetId": b_id, "weapon": "sniper"}))
+        hit = await recv_type(b, {"hit"})
+        assert hit["targetId"] == b_id and hit["damage"] == 85 and hit["hp"] == 15, hit
+        await recv_type(a, {"hit"})  # drain shooter's copy of the broadcast
+        print("PASS server-validated shot, HP 100 ->", hit["hp"])
+
+        # immediate second sniper shot must be rejected by server cooldown
+        await a.send(json.dumps({"type": "shoot", "targetId": b_id, "weapon": "sniper"}))
+        rejected = await recv_type(a, {"shot_rejected", "hit"})
+        assert rejected["type"] == "shot_rejected" and rejected["reason"] == "cooldown", rejected
+        print("PASS cooldown validation:", rejected)
+
+        # out-of-range shot must be rejected (B teleports far, AR range 90 < dist)
+        await b.send(json.dumps({"type": "state", "x": -60, "y": 0, "z": -60, "ry": 0}))
+        await recv_type(a, {"state"})
+        await asyncio.sleep(0.15)  # let AR be off cooldown anyway
+        await a.send(json.dumps({"type": "shoot", "targetId": b_id, "weapon": "smg"}))
+        rejected = await recv_type(a, {"shot_rejected", "hit"})
+        assert rejected["type"] == "shot_rejected" and rejected["reason"] == "out of range", rejected
+        print("PASS range validation:", rejected)
+
+        # chat broadcast
+        await a.send(json.dumps({"type": "chat", "text": "gg squad"}))
+        chat = await recv_type(b, {"chat"})
+        assert chat["from"] == "ALPHA" and chat["text"] == "gg squad", chat
+        print("PASS chat:", chat)
+
+    print("\nALL MULTIPLAYER TESTS PASSED")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
