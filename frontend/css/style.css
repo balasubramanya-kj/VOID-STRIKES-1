@@ -377,3 +377,40 @@ body.operators-open .bg-vignette{background:radial-gradient(ellipse at 50% 30%,t
 .rotate-phone{font-size:52px;animation:vsRotate 1.6s ease-in-out infinite}
 @keyframes vsRotate{0%,100%{transform:rotate(0deg)}50%{transform:rotate(90deg)}}
 .rotate-dismiss{background:none;border:1px solid #555;color:#bbb;padding:10px 16px;cursor:pointer;font-family:inherit}
+
+/* ---------- v1.5 gameplay: HUD, gyro/mobile controls ---------- */
+#crosshair{--bloom:0px}
+#crosshair .t{top:calc(-16px - var(--bloom))}
+#crosshair .b{top:calc(7px + var(--bloom))}
+#crosshair .l{left:calc(-16px - var(--bloom))}
+#crosshair .r{left:calc(7px + var(--bloom))}
+#lowHp{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse,transparent 42%,rgba(180,0,0,.75));transition:opacity .25s}
+#dmgDir{position:absolute;left:50%;top:50%;width:120px;height:120px;margin:-60px 0 0 -60px;pointer-events:none;opacity:0;transition:opacity .3s}
+#dmgDir span{position:absolute;left:50%;top:-6px;transform:translateX(-50%);color:#ff2a1f;font-size:26px;text-shadow:0 0 8px #000}
+#dmgNumbers{position:absolute;left:50%;top:46%;pointer-events:none}
+.dmg-num{position:absolute;transform:translate(-50%,-50%);color:#fff;font-weight:900;font-size:19px;text-shadow:0 2px 5px #000;animation:dmgFloat .75s ease-out forwards;white-space:nowrap}
+.dmg-num.head{color:#ffd23f;font-size:25px}
+.dmg-num.kill{color:#ff2a1f;font-size:23px}
+@keyframes dmgFloat{0%{opacity:1;margin-top:0}100%{opacity:0;margin-top:-52px}}
+#compass{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:min(340px,52vw);height:24px;overflow:hidden;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.25);pointer-events:none}
+#compassStrip{position:absolute;left:50%;top:0;height:24px;white-space:nowrap;font-size:12px;font-weight:900;letter-spacing:0;color:#d8d8de;line-height:24px;will-change:transform}
+#compassStrip span{display:inline-block;width:30px;text-align:center}
+#compassStrip span.card{color:#ff5a4d;font-size:14px}
+.compass-pin{position:absolute;left:50%;top:0;width:2px;height:24px;background:#ffd23f;transform:translateX(-50%)}
+#fpsCounter{position:absolute;top:42px;left:50%;transform:translateX(-50%);color:#5ee07a;font-weight:900;font-size:13px;text-shadow:0 1px 4px #000;pointer-events:none}
+#fpsCounter.hidden{display:none}
+#grenadeHud{font-size:17px;font-weight:900;text-shadow:0 2px 6px #000;margin-top:4px}
+#grenadeHud small{color:#9a9aa3;font-size:11px}
+#grenadeHud.empty{opacity:.35}
+#abilityHud.ready #abilityHudKey{animation:abilityPulse .8s ease-in-out infinite alternate}
+@keyframes abilityPulse{from{opacity:.65}to{opacity:1}}
+.health-bar.regen #healthFill{background:linear-gradient(90deg,#1d7a35,#5ee07a)}
+/* dynamic joystick + scalable buttons */
+#joystickZone{position:absolute;left:0;bottom:0;width:44%;height:72%;pointer-events:auto;touch-action:none}
+#joystick{pointer-events:none;opacity:var(--tbtn-opacity,.92)}
+.touch-btns{transform:scale(var(--tbtn-scale,1));transform-origin:bottom right;opacity:var(--tbtn-opacity,.92)}
+.tbtn.grenade{border-color:#ffb03d;color:#ffd9a0;font-size:20px}
+body.left-hand #joystickZone{left:auto;right:0}
+body.left-hand #joystick{left:auto;right:26px}
+body.left-hand .touch-btns{right:auto;left:18px;transform-origin:bottom left}
+@media (max-width:720px){body.left-hand .touch-btns{left:12px}}

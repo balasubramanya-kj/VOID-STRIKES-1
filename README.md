@@ -41,12 +41,38 @@ your room code.
 
 ## Controls
 
-**PC:** WASD move · Shift sprint · Space jump · Ctrl (hold) / C (toggle)
-crouch · Mouse look (click to lock) · Click shoot · Right-mouse aim/zoom ·
-R reload · 1/2/3 switch weapon · **Q ability** · **B emote** · P or Esc pause
+**PC:** WASD move · Shift sprint · Space jump (tap = short hop, hold = full
+jump; coyote time + jump buffering; you can land on crates) · Ctrl (hold) /
+C (toggle) crouch · **Sprint + crouch = slide** · Mouse look (click to lock) ·
+Click shoot · Right-mouse aim/zoom · R reload · 1/2/3 switch weapon ·
+**G frag grenade** · **Q ability** · **B emote** · P or Esc pause
 
-**Mobile:** Left joystick to move · Drag right side to look ·
-FIRE / AIM / JUMP / RLD / WPN / CROUCH / ABILITY / EMOTE buttons
+**Mobile:** Dynamic joystick (touch the left side — it appears under your
+thumb; push fully to sprint, hold CROUCH while sprinting to slide) · Drag
+right side to look · FIRE / AIM / JUMP / 💣 GRENADE / RLD / WPN / CROUCH /
+ABILITY / EMOTE buttons · Optional **gyro aim** (Settings: off / always /
+scope-only, sensitivity, invert Y, calibrate/recenter — tilt the phone to
+aim, combines with drag; iOS asks for motion permission) · Optional
+auto-fire + soft aim assist (single-player) · Button size/opacity and
+left-hand mode in Settings
+
+## Gameplay (v1.5)
+
+- **Movement:** acceleration/friction, air control with sprint momentum,
+  sprint FOV kick, crouch-slide, head bob, landing dip + dust, footsteps.
+- **Shooting:** recoil kick with recovery, muzzle flash + light, tracers,
+  ejected casings, hitmarkers, damage numbers, headshot ding, kill confirm,
+  smooth ADS, dynamic crosshair bloom, reload/weapon-switch timing.
+- **Bots:** Easy/Normal/Hard difficulty (reaction time, burst fire, strafing,
+  accuracy/damage), bots jump and throw telegraphed frag grenades
+  (Normal/Hard). Player grenades: **G** / 💣 button, arc + bounce + AoE.
+- **Map/HUD:** gradient sky + stars, fog, lit windows, street lamps,
+  explosive red barrels, health/ammo pickups, HP regen after 5s out of
+  fire, compass strip, damage-direction indicator, low-HP vignette,
+  ability cooldown + grenade count, optional FPS counter, auto quality
+  scaling by FPS. Barrels/pickups/grenades/regen are single-player only —
+  online, the server owns health and damage (jump height `y` and the
+  airborne animation bit do sync online).
 
 ## Operators (v1.2 character system)
 
@@ -118,7 +144,8 @@ switch any time with 1/2/3. Weapon skins come from operator customization.
 Profile (name, level/XP, coins, unlocks, customization, per-operator
 mastery, kills, matches,
 wins) and settings (sensitivity, music/SFX volume, graphics quality,
-invert Y, mute) are saved in your browser's localStorage. v1.0 profiles
+invert Y, mute, bot difficulty, gyro aim, auto-fire, FPS counter,
+touch button size/opacity, left-hand mode) are saved in your browser's localStorage. v1.0 profiles
 migrate automatically (VANGUARD → RAVEN; GHOST/TITAN stay unlocked free).
 
 ## Multiplayer architecture (honest scope)
@@ -134,7 +161,7 @@ What multiplayer is **not** yet: a full online battle royale with
 loot/zone sync — that is the v1.3–1.4 roadmap below. Online play today is
 a real-time arena deathmatch in the same VOID CITY map. Operator +
 customization sync to the room (server-whitelisted), and crouch/emote/
-ability/firing animation state syncs too. Online health is 100 for every
+ability/firing/airborne animation state and jump height sync too. Online health is 100 for every
 operator and heal/shield/damage-bonus abilities are visual-only online,
 because the server owns health and damage — nobody can cheat stats.
 

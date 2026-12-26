@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES 1 — multiplayer + static file server (v1.4.1)
+VOID STRIKES 1 — multiplayer + static file server (v1.5.0)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -92,7 +92,7 @@ class Player:
         self.name = "".join(c for c in str(name)[:20] if c not in "<>&\"'").strip() or "PLAYER"
         self.character = clean_character(character)
         self.custom = clean_custom(custom)
-        self.act = 0  # animation bits: 1 crouch, 2 emote, 4 ability, 8 firing
+        self.act = 0  # animation bits: 1 crouch, 2 emote, 4 ability, 8 firing, 16 airborne
         self.x, self.y, self.z, self.ry = 0.0, 0.0, 0.0, 0.0
         self.hp = 100
         self.kills = 0
@@ -305,7 +305,7 @@ async def handler(ws):
                     player.y = max(0.0, min(20.0, float(msg.get("y", player.y))))
                     player.z = max(-60.0, min(60.0, float(msg.get("z", player.z))))
                     player.ry = float(msg.get("ry", player.ry))
-                    player.act = max(0, min(15, int(msg.get("act", 0))))
+                    player.act = max(0, min(31, int(msg.get("act", 0))))
                 except (TypeError, ValueError):
                     continue
                 await broadcast(player.room,
@@ -398,7 +398,7 @@ def process_request(connection, request):
         return http_response(200, base64.b64decode(OG_PNG_B64), "image/png")
     if path == "/health":
         body = json.dumps({"status": "ok", "game": "VOID STRIKES 1",
-                           "version": "1.4.1", "rooms": len(rooms),
+                           "version": "1.5.0", "rooms": len(rooms),
                            "players": player_count(), "peakPlayers": peak_players})
         return http_response(200, body, "application/json")
     if path.startswith("/models/") and path.endswith((".glb", ".gltf")):

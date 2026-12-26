@@ -1,5 +1,5 @@
 /* VOID STRIKES 1 — lobby, profile, character selection/customization,
-   settings, multiplayer client (v1.3 public launch) */
+   settings, multiplayer client (v1.5 gameplay upgrade) */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -35,7 +35,10 @@
   var profile = load('vs1_profile', { name: 'PLAYER', xp: 0, kills: 0, matches: 0, wins: 0,
     character: 'raven', weapon: 'ar', mode: 'br', coins: 600, unlocked: ['raven'], custom: {}, mastery: {} });
   var settings = load('vs1_settings', { sensitivity: 1, music: 35, sfx: 80,
-    quality: 'medium', invertY: false, mute: false });
+    quality: 'medium', invertY: false, mute: false,
+    difficulty: 'normal', gyro: 'off', gyroSens: 1, gyroInvertY: false,
+    autoFire: false, showFps: false, btnSize: 100, btnOpacity: 92,
+    leftHand: false });
   function saveProfile() { try { localStorage.setItem('vs1_profile', JSON.stringify(profile)); } catch (e) {} }
   function saveSettings() { try { localStorage.setItem('vs1_settings', JSON.stringify(settings)); } catch (e) {} }
   function character() { return window.VSCharacters.byId(profile.character); }
@@ -225,6 +228,12 @@
   });
   $('profileChip').addEventListener('click', function () { showPanel('settings'); });
 
+  function applyTouchSettings() {
+    var root = document.documentElement.style;
+    root.setProperty('--tbtn-scale', String((settings.btnSize || 100) / 100));
+    root.setProperty('--tbtn-opacity', String((settings.btnOpacity || 92) / 100));
+    document.body.classList.toggle('left-hand', !!settings.leftHand);
+  }
   function bindSettings() {
     $('setName').value = profile.name;
     $('setSensitivity').value = settings.sensitivity;
@@ -233,10 +242,23 @@
     $('setQuality').value = settings.quality;
     $('setInvertY').checked = settings.invertY;
     $('setMute').checked = settings.mute;
+    $('setDifficulty').value = settings.difficulty || 'normal';
+    $('setGyro').value = settings.gyro || 'off';
+    $('setGyroSens').value = settings.gyroSens || 1;
+    $('setGyroInvertY').checked = !!settings.gyroInvertY;
+    $('setAutoFire').checked = !!settings.autoFire;
+    $('setShowFps').checked = !!settings.showFps;
+    $('setBtnSize').value = settings.btnSize || 100;
+    $('setBtnOpacity').value = settings.btnOpacity || 92;
+    $('setLeftHand').checked = !!settings.leftHand;
+    applyTouchSettings();
     var labels = function () {
       $('sensVal').textContent = '×' + Number(settings.sensitivity).toFixed(1);
       $('musicVal').textContent = settings.music + '%';
       $('sfxVal').textContent = settings.sfx + '%';
+      $('gyroSensVal').textContent = '×' + Number(settings.gyroSens || 1).toFixed(1);
+      $('btnSizeVal').textContent = (settings.btnSize || 100) + '%';
+      $('btnOpacityVal').textContent = (settings.btnOpacity || 92) + '%';
     };
     labels();
     $('setName').addEventListener('input', function () {
@@ -263,6 +285,62 @@
     $('setMute').addEventListener('change', function () {
       settings.mute = $('setMute').checked; saveSettings();
       window.VSAudio.setSettings(settings);
+    });
+    $('setDifficulty').addEventListener('change', function () {
+      settings.difficulty = $('setDifficulty').value; saveSettings();
+      window.VSAudio.unlock(); window.VSAudio.uiConfirm();
+    });
+    $('setGyro').addEventListener('change', function () {
+      settings.gyro = $('setGyro').value; saveSettings();
+      var st = $('gyroStatus');
+      if (settings.gyro === 'off') {
+        st.textContent = 'Gyro off. Enable it above — your phone may ask for motion permission.';
+        return;
+      }
+      st.textContent = 'Requesting motion permission…';
+      /* iOS requires this from a user gesture — this change event is one. */
+      window.VSGame.enableGyro().then(function (res) {
+        st.textContent = res.ok
+          ? 'Gyro ON (' + (settings.gyro === 'scope' ? 'scope only' : 'always') +
+            '). Hold the phone how you play, then tap CALIBRATE / RECENTER.'
+          : 'Gyro unavailable: ' + res.reason + ' Touch drag aim still works.';
+        if (res.ok) window.VSAudio.uiConfirm();
+      });
+    });
+    $('setGyroSens').addEventListener('input', function () {
+      settings.gyroSens = Number($('setGyroSens').value); saveSettings(); labels();
+    });
+    $('setGyroInvertY').addEventListener('change', function () {
+      settings.gyroInvertY = $('setGyroInvertY').checked; saveSettings();
+    });
+    $('gyroCalibrateBtn').addEventListener('click', function () {
+      var st = $('gyroStatus');
+      if ((settings.gyro || 'off') === 'off') {
+        st.textContent = 'Turn gyro aim on first (Always or Scope only), then calibrate.';
+        return;
+      }
+      window.VSGame.enableGyro().then(function (res) {
+        if (res.ok) {
+          window.VSGame.calibrateGyro();
+          st.textContent = 'Gyro calibrated to how you are holding the phone now. In-game: pause menu → RECENTER GYRO AIM.';
+          window.VSAudio.uiConfirm();
+        } else st.textContent = 'Gyro unavailable: ' + res.reason;
+      });
+    });
+    $('setAutoFire').addEventListener('change', function () {
+      settings.autoFire = $('setAutoFire').checked; saveSettings();
+    });
+    $('setShowFps').addEventListener('change', function () {
+      settings.showFps = $('setShowFps').checked; saveSettings();
+    });
+    $('setBtnSize').addEventListener('input', function () {
+      settings.btnSize = Number($('setBtnSize').value); saveSettings(); labels(); applyTouchSettings();
+    });
+    $('setBtnOpacity').addEventListener('input', function () {
+      settings.btnOpacity = Number($('setBtnOpacity').value); saveSettings(); labels(); applyTouchSettings();
+    });
+    $('setLeftHand').addEventListener('change', function () {
+      settings.leftHand = $('setLeftHand').checked; saveSettings(); applyTouchSettings();
     });
     $('resetStatsBtn').addEventListener('click', function () {
       if (!confirm('Reset your VOID STRIKES 1 profile, stats and selections?')) return;

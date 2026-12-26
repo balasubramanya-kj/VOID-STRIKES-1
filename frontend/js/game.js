@@ -1,4 +1,4 @@
-/* VOID STRIKES 1 — Three.js third-person shooter engine (v1.1)
+/* VOID STRIKES 1 — Three.js third-person shooter engine (v1.5 gameplay)
    All geometry is procedural (primitives). No copyrighted assets.
    Modes: br | tdm | survival | zombie | training | multiplayer        */
 (function () {
@@ -25,6 +25,89 @@
   var SPAWNS = [[-40, -40], [40, -40], [-40, 40], [40, 40], [0, -42], [0, 42], [-42, 0], [42, 0],
                 [-28, -40], [28, 40], [-40, 24], [40, -24]];
   var BOT_NAMES = ['RAVEN', 'VIPER', 'HAVOC', 'ONYX', 'JACKAL', 'SABLE', 'RAPTOR', 'COBRA', 'WRAITH', 'FALCON'];
+  /* v1.5 bot difficulty: reaction delay, burst length, accuracy, damage,
+     strafe strength, grenade use. */
+  var DIFF = {
+    easy:   { react: 1.05, burst: 2, burstGap: [1.25, 2.1], hit: 0.55, dmg: 0.72, strafe: 0.35, grenade: 0,    speed: 0.92 },
+    normal: { react: 0.55, burst: 3, burstGap: [0.85, 1.6], hit: 1.0,  dmg: 1.0,  strafe: 0.55, grenade: 0.35, speed: 1.0 },
+    hard:   { react: 0.28, burst: 5, burstGap: [0.6, 1.05], hit: 1.28, dmg: 1.22, strafe: 0.85, grenade: 0.7,  speed: 1.08 }
+  };
+  var BARREL_SPOTS = [[-8, -20], [16, 2], [-26, 4], [6, 14], [-4, 34], [28, -14]];
+  var PICKUP_SPOTS = [[-16, -12, 'health'], [18, 26, 'health'], [0, -30, 'ammo'],
+                      [-34, 18, 'ammo'], [34, 34, 'health'], [10, -2, 'ammo']];
+  function diff() { return DIFF[(S && S.settings && S.settings.difficulty) || 'normal'] || DIFF.normal; }
+  function dampF(rate, dt) { return 1 - Math.exp(-rate * dt); } // frame-rate independent
+  function wrapAngle(a) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
+  function haptic(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+  /* Highest standable surface at (x,z): ground 0, or a crate/wall top
+     (buildings are too tall to land on). Used for crate-top landing. */
+  function groundHeightAt(x, z) {
+    var gh = 0;
+    for (var i = 0; i < OBSTACLES.length; i++) {
+      var o = OBSTACLES[i];
+      if (o[4] > 2.6) continue;
+      if (Math.abs(x - o[0]) < o[2] / 2 && Math.abs(z - o[1]) < o[3] / 2)
+        gh = Math.max(gh, o[4]);
+    }
+    return gh;
+  }
+  /* ---- gyro aim (v1.5) ----
+     DeviceOrientation euler (alpha/beta/gamma, degrees) -> world forward
+     vector. Because the euler angles are world-referenced, the forward
+     vector is already landscape-correct: holding the phone sideways needs
+     no axis swap. Yaw/pitch deltas between events are smoothed, deadzoned
+     and applied in update(), so gyro combines with touch drag. */
+  function gyroForward(alpha, beta, gamma) {
+    var a = alpha * Math.PI / 180, b = beta * Math.PI / 180, g = gamma * Math.PI / 180;
+    /* R = Rz(a) Rx(b) Ry(g); forward = R * (0,0,-1) in world (x east, y north, z up) */
+    var fx = -Math.cos(a) * Math.sin(g) - Math.sin(a) * Math.sin(b) * Math.cos(g);
+    var fy = -Math.sin(a) * Math.sin(g) + Math.cos(a) * Math.sin(b) * Math.cos(g);
+    var fz = -Math.cos(b) * Math.cos(g);
+    return { yaw: Math.atan2(fx, fy), pitch: Math.asin(Math.max(-1, Math.min(1, fz))) };
+  }
+  var gyro = { listening: false, permitted: false, last: null,
+               pendYaw: 0, pendPitch: 0 };
+  function onOrientation(e) {
+    if (e.alpha == null || e.beta == null || e.gamma == null) return;
+    var cur = gyroForward(e.alpha, e.beta, e.gamma);
+    if (!gyro.last) { gyro.last = cur; return; } // (re)calibration point
+    var dYaw = wrapAngle(cur.yaw - gyro.last.yaw);
+    var dPitch = cur.pitch - gyro.last.pitch;
+    gyro.last = cur;
+    if (!S || !S.running || S.paused || S.ended) return;
+    var mode = S.settings.gyro || 'off';
+    if (mode === 'off' || (mode === 'scope' && !aiming)) return;
+    var sens = S.settings.gyroSens || 1;
+    /* turning the phone right decreases compass-style yaw -> look right */
+    if (Math.abs(dYaw) > 0.0007) gyro.pendYaw += -dYaw * sens;
+    if (Math.abs(dPitch) > 0.0007)
+      gyro.pendPitch += dPitch * sens * (S.settings.gyroInvertY ? -1 : 1);
+  }
+  function enableGyro() {
+    return new Promise(function (resolve) {
+      if (!('DeviceOrientationEvent' in window)) {
+        resolve({ ok: false, reason: 'this device/browser has no orientation sensor.' });
+        return;
+      }
+      var start = function () {
+        if (!gyro.listening) {
+          window.addEventListener('deviceorientation', onOrientation);
+          gyro.listening = true;
+        }
+        gyro.permitted = true; gyro.last = null;
+        resolve({ ok: true });
+      };
+      if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission().then(function (r) {
+          if (r === 'granted') start();
+          else resolve({ ok: false, reason: 'motion permission was denied.' });
+        }).catch(function () {
+          resolve({ ok: false, reason: 'motion permission request failed (needs a tap).' });
+        });
+      } else start();
+    });
+  }
+  function calibrateGyro() { gyro.last = null; gyro.pendYaw = 0; gyro.pendPitch = 0; }
 
   var $ = function (id) { return document.getElementById(id); };
   var clamp = function (v, a, b) { return Math.max(a, Math.min(b, v)); };
@@ -96,7 +179,29 @@
     var zombie = mode === 'zombie';
     scene = new THREE.Scene();
     scene.background = new THREE.Color(zombie ? 0x0a120a : 0x0b0b12);
-    scene.fog = new THREE.Fog(zombie ? 0x0a120a : 0x0b0b12, 45, 150);
+    scene.fog = new THREE.Fog(zombie ? 0x0d140d : 0x14101c, 38, 145);
+    /* gradient sky dome + stars (cheap, one draw call each) */
+    (function () {
+      var c = document.createElement('canvas'); c.width = 4; c.height = 256;
+      var x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 256);
+      if (zombie) { gr.addColorStop(0, '#050a05'); gr.addColorStop(0.55, '#0d1a0c'); gr.addColorStop(1, '#1d3316'); }
+      else { gr.addColorStop(0, '#05050e'); gr.addColorStop(0.55, '#171126'); gr.addColorStop(1, '#3d0f14'); }
+      x.fillStyle = gr; x.fillRect(0, 0, 4, 256);
+      var sky = new THREE.Mesh(new THREE.SphereGeometry(260, 20, 14),
+        new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.BackSide, fog: false }));
+      scene.add(sky);
+      var n = 420, pts = new Float32Array(n * 3);
+      for (var i = 0; i < n; i++) {
+        var th = Math.random() * Math.PI * 2, ph = Math.random() * Math.PI * 0.42;
+        pts[i * 3] = Math.cos(th) * Math.cos(ph) * 240;
+        pts[i * 3 + 1] = Math.sin(ph) * 240 + 18;
+        pts[i * 3 + 2] = Math.sin(th) * Math.cos(ph) * 240;
+      }
+      var sg = new THREE.BufferGeometry();
+      sg.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+      scene.add(new THREE.Points(sg, new THREE.PointsMaterial({
+        color: zombie ? 0xbfff9a : 0xcfd8ff, size: 1.5, sizeAttenuation: false, fog: false })));
+    })();
     scene.add(new THREE.HemisphereLight(zombie ? 0x9fd08a : 0xbdd0ff, 0x201014, 0.85));
     var sun = new THREE.DirectionalLight(zombie ? 0xbfff9a : 0xffe2d0, 1.15);
     sun.position.set(40, 60, 25);
@@ -146,10 +251,29 @@
             if (Math.random() < 0.45) continue;
             var win = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.0), winMat);
             win.position.set(o[0] + wx, wy, o[1] + o[3] / 2 + 0.03); scene.add(win);
+            if (Math.random() < 0.6) {
+              var win2 = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.0), winMat);
+              win2.position.set(o[0] + wx, wy, o[1] - o[3] / 2 - 0.03);
+              win2.rotation.y = Math.PI; scene.add(win2);
+            }
           }
         }
       }
+      if (kind === 'crate') { // hazard trim so landable crates read clearly
+        var ct = new THREE.Mesh(new THREE.BoxGeometry(o[2] + 0.08, 0.1, o[3] + 0.08), trimMat);
+        ct.position.set(o[0], o[4] - 0.05, o[1]); scene.add(ct);
+      }
     });
+    /* street lamps (emissive heads, no extra point lights) + road props */
+    var poleMat = new THREE.MeshLambertMaterial({ color: 0x1c1c22 });
+    var lampMat = new THREE.MeshBasicMaterial({ color: zombie ? 0x7dff5e : 0xffc46b });
+    [[-16, -26], [16, -26], [-16, 22], [16, 22], [-34, -14], [34, 12], [0, -40], [0, 40]]
+      .forEach(function (lp) {
+        var pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, 5.4, 6), poleMat);
+        pole.position.set(lp[0], 2.7, lp[1]); scene.add(pole);
+        var head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 10, 8), lampMat);
+        head.position.set(lp[0], 5.5, lp[1]); scene.add(head);
+      });
   }
 
   function collide(pos, radius, feetY) {
@@ -205,7 +329,9 @@
       strafeTimer: rand(1, 2.5), walkPhase: rand(0, 6), meleeTimer: 0,
       moveAxis: opts.moveAxis || 0, baseX: opts.x, baseZ: opts.z, phase: rand(0, 6),
       damage: opts.damage || 7, respawnTimer: 0,
-      recoil: 0, flinch: 0, deadT: 0, movingNow: false, reloadAnimT: -1
+      recoil: 0, flinch: 0, deadT: 0, movingNow: false, reloadAnimT: -1,
+      vy: 0, airborne: false, jumpTimer: rand(2.5, 7), burstLeft: 0,
+      reactT: 0, hadLos: false, grenadeCd: rand(7, 14)
     };
     hitbox.userData.bot = bot;
     S.bots.push(bot);
@@ -216,6 +342,7 @@
     S.bots = S.bots.filter(function (b) { return b !== bot; });
   }
   function burst(pos, color, n) {
+    if (S.effects.length > 42) return; // perf cap
     var geo = new THREE.BufferGeometry();
     var pts = new Float32Array(n * 3), vel = [];
     for (var i = 0; i < n; i++) {
@@ -227,11 +354,44 @@
     scene.add(p);
     S.effects.push({ obj: p, vel: vel, life: 0.7, kind: 'particles' });
   }
+  var tracerPool = [];
   function tracer(from, to, color) {
-    var geo = new THREE.BufferGeometry().setFromPoints([from, to]);
-    var line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: color || 0xffd23f, transparent: true, opacity: 0.95 }));
-    scene.add(line);
-    S.effects.push({ obj: line, life: 0.07, kind: 'fade' });
+    var line = null;
+    for (var i = 0; i < tracerPool.length; i++)
+      if (!tracerPool[i].visible) { line = tracerPool[i]; break; }
+    if (!line) {
+      if (tracerPool.length >= 36) return;
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+      line = new THREE.Line(geo, new THREE.LineBasicMaterial({ transparent: true, opacity: 0.95 }));
+      line.frustumCulled = false;
+      tracerPool.push(line);
+    }
+    if (line.parent !== scene) scene.add(line);
+    var arr = line.geometry.attributes.position.array;
+    arr[0] = from.x; arr[1] = from.y; arr[2] = from.z;
+    arr[3] = to.x; arr[4] = to.y; arr[5] = to.z;
+    line.geometry.attributes.position.needsUpdate = true;
+    line.material.color.setHex(color || 0xffd23f);
+    line.material.opacity = 0.95; line.visible = true;
+    S.effects.push({ obj: line, life: 0.07, kind: 'tracer' });
+  }
+  var casingPool = [];
+  function ejectCasing(pos, yaw) {
+    var m = null;
+    for (var i = 0; i < casingPool.length; i++)
+      if (!casingPool[i].mesh.visible) { m = casingPool[i]; break; }
+    if (!m) {
+      if (casingPool.length >= 24) return;
+      m = { mesh: new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.09),
+            new THREE.MeshBasicMaterial({ color: 0xffc46b })), vel: null, life: 0 };
+      casingPool.push(m);
+    }
+    if (m.mesh.parent !== scene) scene.add(m.mesh);
+    m.mesh.position.copy(pos); m.mesh.visible = true; m.life = 0.55;
+    var rx = -Math.cos(yaw), rz = Math.sin(yaw); // eject to the right
+    m.vel = new THREE.Vector3(rx * rand(1.2, 1.9), rand(1.8, 2.6), rz * rand(1.2, 1.9));
+    S.casings.push(m);
   }
 
   /* ---------------- HUD ---------------- */
@@ -255,6 +415,44 @@
     h.classList.add('show');
     clearTimeout(h._t); h._t = setTimeout(function () { h.classList.remove('show'); }, 130);
   }
+  function dmgNumber(text, cls) {
+    var box = $('dmgNumbers'); if (!box) return;
+    while (box.children.length > 7) box.removeChild(box.firstChild);
+    var d = document.createElement('div');
+    d.className = 'dmg-num' + (cls ? ' ' + cls : '');
+    d.textContent = text;
+    d.style.left = rand(-46, 46) + 'px'; d.style.top = rand(-14, 20) + 'px';
+    box.appendChild(d);
+    setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 780);
+  }
+  function damageDirection(srcPos) {
+    if (!srcPos || !S) return;
+    var p = S.player.mesh.position;
+    var ang = Math.atan2(srcPos.x - p.x, srcPos.z - p.z);
+    var rel = wrapAngle(ang - S.yaw); // 0 = ahead, + = to the... rotate arrow
+    var el = $('dmgDir'); if (!el) return;
+    el.style.transform = 'rotate(' + (-rel * 180 / Math.PI) + 'deg)';
+    el.style.opacity = '1';
+    clearTimeout(el._t);
+    el._t = setTimeout(function () { el.style.opacity = '0'; }, 650);
+  }
+  function buildCompass() {
+    var strip = $('compassStrip'); if (!strip || strip.children.length) return;
+    var html = '';
+    for (var rep = 0; rep < 2; rep++)
+      for (var d = 0; d < 360; d += 15) {
+        var label = d === 0 ? 'N' : d === 90 ? 'E' : d === 180 ? 'S' : d === 270 ? 'W' :
+          (d % 45 === 0 ? String(d) : '·');
+        html += '<span' + (d % 90 === 0 ? ' class="card"' : '') + '>' + label + '</span>';
+      }
+    strip.innerHTML = html;
+  }
+  function updateCompass() {
+    var strip = $('compassStrip'); if (!strip) return;
+    var heading = ((180 - S.yaw * 180 / Math.PI) % 360 + 360) % 360;
+    /* each 15-degree tick is 30px; strip starts centred via left:50% */
+    strip.style.transform = 'translateX(' + (-(heading / 15) * 30 - 15) + 'px)';
+  }
   function objectiveText() {
     var m = S.mode;
     if (m === 'br') return 'Alive: ' + (S.bots.filter(function (b) { return b.alive; }).length + (S.player.alive ? 1 : 0)) + ' · Zone ' + Math.round(S.zone.radius) + 'm';
@@ -273,6 +471,7 @@
     $('abilityHudKey').textContent = S.abilityT > 0 ? 'ACTIVE ' + Math.ceil(S.abilityT) + 's' :
       ready ? (isTouch() ? 'READY' : 'Q READY') : Math.ceil(S.abilityCd) + 's';
     $('abilityHudKey').style.color = ready || S.abilityT > 0 ? '#ffd23f' : '#9a9aa3';
+    var ah = $('abilityHud'); if (ah) ah.classList.toggle('ready', ready);
   }
   function updateHUD() {
     var p = S.player, w = WEAPONS[S.weapon];
@@ -284,6 +483,12 @@
     $('hudScore').textContent = S.mode === 'training' ? 'SCORE ' + S.score : 'KILLS ' + S.kills;
     $('hudObjective').textContent = objectiveText();
     updateAbilityHud();
+    var gc = $('grenadeCount');
+    if (gc) {
+      gc.textContent = S.mode === 'multiplayer' ? '—' : S.grenades;
+      $('grenadeHud').classList.toggle('empty', S.mode !== 'multiplayer' && S.grenades <= 0);
+      $('grenadeKey').textContent = S.mode === 'multiplayer' ? 'OFFLINE ONLY' : (isTouch() ? '' : 'G');
+    }
     var slots = $('weaponSlots').children;
     for (var i = 0; i < slots.length; i++)
       slots[i].classList.toggle('active', WEAPON_ORDER[i] === S.weapon);
@@ -320,8 +525,9 @@
   }
 
   /* ---------------- combat ---------------- */
-  function damagePlayer(amount, sourceName) {
+  function damagePlayer(amount, sourceName, srcPos) {
     if (!S.player.alive || S.mode === 'training' || S.mode === 'multiplayer') return;
+    S.lastHurtAt = performance.now();
     amount *= (1 - (S.character.armor || 0));
     if (S.shield > 0) {
       var absorbed = Math.min(S.shield, amount);
@@ -329,7 +535,7 @@
       if (amount <= 0) { updateHUD(); return; }
     }
     S.player.hp -= amount;
-    window.VSAudio.hurt();
+    window.VSAudio.hurt(); haptic(35); damageDirection(srcPos);
     var f = $('damageFlash'); f.style.opacity = '1';
     setTimeout(function () { f.style.opacity = '0'; }, 130);
     if (S.player.hp <= 0) {
@@ -349,7 +555,8 @@
   function killBot(bot, byPlayer, killerName) {
     bot.alive = false; bot.hp = 0; bot.deadT = 0;
     burst(bot.mesh.position.clone().setY(1.2), bot.kind === 'zombie' ? 0x59d13d : 0xe10600, 34);
-    if (byPlayer) { S.kills++; window.VSAudio.kill(); hitmarker(true); }
+    if (byPlayer) { S.kills++; window.VSAudio.kill(); hitmarker(true); haptic(30);
+      dmgNumber('☠ ELIMINATED', 'kill'); }
     feed('<b>' + esc(killerName || S.playerName) + '</b> ▸ ' + esc(bot.name));
     if (S.mode === 'tdm') {
       if (bot.team === 'enemy') S.teamScore++; else S.enemyScore++;
@@ -366,11 +573,16 @@
     }
     updateHUD();
   }
-  function damageBot(bot, amount, byPlayer, killerName) {
+  function damageBot(bot, amount, byPlayer, killerName, headshot) {
     if (!bot.alive) return;
     bot.hp -= amount; bot.flinch = 1;
     bot.hb.fg.scale.x = 1.18 * clamp(bot.hp / bot.maxHp, 0, 1);
-    if (byPlayer) { window.VSAudio.hit(); hitmarker(false); if (S.mode === 'training') S.score += 10; }
+    if (byPlayer) {
+      if (headshot) window.VSAudio.headshot(); else window.VSAudio.hit();
+      hitmarker(false); haptic(8);
+      dmgNumber(String(Math.round(amount)), headshot ? 'head' : '');
+      if (S.mode === 'training') S.score += 10;
+    }
     if (bot.hp <= 0) killBot(bot, byPlayer, killerName);
     updateHUD();
   }
@@ -422,6 +634,167 @@
     updateHUD();
   }
 
+  /* ---- v1.5 explosives & pickups (single-player; server owns online dmg) ---- */
+  function explode(pos, radius, maxDmg, byPlayer, label) {
+    burst(pos.clone(), 0xff7a2a, 42); burst(pos.clone(), 0xffd23f, 22);
+    burst(pos.clone().setY(Math.max(0.3, pos.y - 0.4)), 0x8a7a66, 18);
+    S.muzzle.intensity = 4; S.muzzle.position.copy(pos);
+    window.VSAudio.explosion();
+    var pd = S.player.mesh.position.distanceTo(pos);
+    if (pd < radius + 7) { S.shake = Math.max(S.shake, clamp(1 - pd / (radius + 7), 0, 1) * 0.5); haptic(50); }
+    S.bots.slice().forEach(function (b) {
+      if (!b.alive) return;
+      var d = b.mesh.position.clone().setY(1).distanceTo(pos);
+      if (d < radius + 0.5)
+        damageBot(b, maxDmg * clamp(1 - d / (radius + 0.5), 0.15, 1), byPlayer, label || S.playerName);
+    });
+    if (S.player.alive && pd < radius)
+      damagePlayer(maxDmg * 0.45 * clamp(1 - pd / radius, 0.1, 1), label || 'EXPLOSION', pos);
+    S.barrels.forEach(function (bar) {
+      if (bar.alive && bar.mesh.position.distanceTo(pos) < radius + 0.6 && !bar.chainT)
+        bar.chainT = rand(0.12, 0.3);
+    });
+  }
+  function throwGrenade(fromBot) {
+    if (!S || !S.running || S.paused || S.ended) return;
+    if (S.mode === 'multiplayer') {
+      if (!fromBot) feed('Grenades are single-player (server owns online damage)');
+      return;
+    }
+    var mesh = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 8),
+      new THREE.MeshLambertMaterial({ color: 0x2e4a22, emissive: 0xe10600, emissiveIntensity: 0.25 }));
+    var vel, fuse = 1.6, byPlayer = !fromBot;
+    if (fromBot) {
+      var bp = fromBot.mesh.position, tp = S.player.mesh.position;
+      mesh.position.set(bp.x, bp.y + 1.7, bp.z);
+      var dx = tp.x - bp.x, dz = tp.z - bp.z, dist = Math.hypot(dx, dz) || 1;
+      var flight = clamp(dist / 15, 0.7, 1.6);
+      vel = new THREE.Vector3(dx / flight + rand(-1.2, 1.2),
+        (0.5 * 20 * flight * flight - 1.7) / flight + 1.2,
+        dz / flight + rand(-1.2, 1.2));
+      fuse = flight + 0.55; // telegraphed: beeps + blinking before it pops
+      fromBot.recoil = 1;
+      window.VSAudio.grenadeWarn();
+      feed('<b>' + esc(fromBot.name) + '</b> threw a grenade!');
+    } else {
+      if (!S.player.alive || S.grenades <= 0) {
+        if (S.grenades <= 0) { banner('NO GRENADES — FIND AN AMMO PICKUP', 1300); window.VSAudio.click(); }
+        return;
+      }
+      S.grenades--; updateHUD();
+      var pos = S.player.mesh.position;
+      mesh.position.set(pos.x + Math.sin(S.yaw) * 0.5, pos.y + 1.6, pos.z + Math.cos(S.yaw) * 0.5);
+      var cp = Math.cos(S.pitch);
+      vel = new THREE.Vector3(Math.sin(S.yaw) * cp, Math.sin(S.pitch) + 0.42,
+        Math.cos(S.yaw) * cp).multiplyScalar(16.5).add(S.vel.clone().multiplyScalar(0.6));
+      window.VSAudio.grenadeThrow(); haptic(12);
+    }
+    scene.add(mesh);
+    S.grenadeProjectiles.push({ mesh: mesh, vel: vel, fuse: fuse, byPlayer: byPlayer,
+      label: fromBot ? fromBot.name : S.playerName, beepT: 0.3 });
+  }
+  function spawnBarrelsAndPickups() {
+    S.barrels = []; S.pickups = [];
+    if (S.mode === 'multiplayer') return;
+    BARREL_SPOTS.forEach(function (sp) {
+      var mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.25, 14),
+        new THREE.MeshLambertMaterial({ color: 0xb00500 }));
+      mesh.position.set(sp[0], 0.63, sp[1]); mesh.castShadow = true;
+      var band = new THREE.Mesh(new THREE.CylinderGeometry(0.57, 0.57, 0.16, 14),
+        new THREE.MeshBasicMaterial({ color: 0xffd23f }));
+      band.position.y = 0.25; mesh.add(band);
+      scene.add(mesh);
+      var bar = { mesh: mesh, hp: 30, alive: true, respawnT: 0, chainT: 0, x: sp[0], z: sp[1] };
+      mesh.userData.barrel = bar; S.barrels.push(bar);
+    });
+    PICKUP_SPOTS.forEach(function (sp) {
+      var health = sp[2] === 'health';
+      var mesh = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.62),
+        new THREE.MeshLambertMaterial({ color: health ? 0x14551f : 0x6b3d05,
+          emissive: health ? 0x1d7a35 : 0xb96a00, emissiveIntensity: 0.55 }));
+      mesh.position.set(sp[0], 0.85, sp[1]);
+      var cross = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 0.66),
+        new THREE.MeshBasicMaterial({ color: health ? 0x5ee07a : 0xffb03d }));
+      mesh.add(cross);
+      var cross2 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.42, 0.66),
+        cross.material);
+      mesh.add(cross2);
+      scene.add(mesh);
+      S.pickups.push({ mesh: mesh, kind: sp[2], alive: true, respawnT: 0, phase: rand(0, 6) });
+    });
+  }
+  function updateExplosives(dt) {
+    for (var i = S.grenadeProjectiles.length - 1; i >= 0; i--) {
+      var g = S.grenadeProjectiles[i];
+      g.fuse -= dt; g.beepT -= dt;
+      if (g.beepT <= 0) {
+        g.beepT = g.fuse < 0.5 ? 0.12 : 0.3;
+        g.mesh.material.emissiveIntensity = g.mesh.material.emissiveIntensity > 0.6 ? 0.15 : 1.4;
+        if (!g.byPlayer || g.fuse < 0.6) window.VSAudio.grenadeWarn();
+      }
+      g.vel.y -= 20 * dt;
+      g.mesh.position.addScaledVector(g.vel, dt);
+      var gh = groundHeightAt(g.mesh.position.x, g.mesh.position.z);
+      if (g.mesh.position.y < gh + 0.14) {
+        g.mesh.position.y = gh + 0.14;
+        if (Math.abs(g.vel.y) > 2.2) { g.vel.y *= -0.42; g.vel.x *= 0.7; g.vel.z *= 0.7; }
+        else { g.vel.y = 0; g.vel.x *= (1 - dt * 4); g.vel.z *= (1 - dt * 4); }
+      }
+      collide(g.mesh.position, 0.15, g.mesh.position.y);
+      if (g.fuse <= 0) {
+        explode(g.mesh.position.clone().setY(g.mesh.position.y + 0.4), 6.5, 88, g.byPlayer, g.label);
+        scene.remove(g.mesh); S.grenadeProjectiles.splice(i, 1);
+      }
+    }
+    S.barrels.forEach(function (bar) {
+      if (!bar.alive) {
+        bar.respawnT -= dt;
+        if (bar.respawnT <= 0) { bar.alive = true; bar.hp = 30; bar.mesh.visible = true; }
+        return;
+      }
+      if (bar.chainT > 0) {
+        bar.chainT -= dt;
+        if (bar.chainT <= 0 && bar.alive) {
+          bar.alive = false; bar.mesh.visible = false; bar.respawnT = 22;
+          explode(bar.mesh.position.clone().setY(0.8), 7.5, 95, true, 'BARREL');
+        }
+      }
+    });
+    var p = S.player, pos = p.mesh.position;
+    S.pickups.forEach(function (pk) {
+      if (!pk.alive) {
+        pk.respawnT -= dt;
+        if (pk.respawnT <= 0) { pk.alive = true; pk.mesh.visible = true; }
+        return;
+      }
+      pk.phase += dt * 2.4;
+      pk.mesh.rotation.y += dt * 1.8;
+      pk.mesh.position.y = 0.85 + Math.sin(pk.phase) * 0.14;
+      if (!p.alive || S.mode === 'training' && pk.kind === 'health') return;
+      if (Math.hypot(pos.x - pk.mesh.position.x, pos.z - pk.mesh.position.z) < 1.7 &&
+          Math.abs(pos.y - 0) < 2.2) {
+        if (pk.kind === 'health') {
+          if (p.hp >= p.maxHp) return;
+          p.hp = Math.min(p.maxHp, p.hp + 45);
+          banner('+45 HP', 1100);
+        } else {
+          WEAPON_ORDER.forEach(function (id) { S.ammo[id] = WEAPONS[id].mag; });
+          S.grenades = Math.min(3, S.grenades + 1);
+          banner('AMMO + GRENADE REFILLED', 1100);
+        }
+        pk.alive = false; pk.mesh.visible = false; pk.respawnT = 16;
+        window.VSAudio.pickup(); haptic(15); updateHUD();
+      }
+    });
+    for (var c = S.casings.length - 1; c >= 0; c--) {
+      var cs = S.casings[c];
+      cs.life -= dt; cs.vel.y -= 12 * dt;
+      cs.mesh.position.addScaledVector(cs.vel, dt);
+      cs.mesh.rotation.x += dt * 14; cs.mesh.rotation.z += dt * 9;
+      if (cs.life <= 0) { cs.mesh.visible = false; S.casings.splice(c, 1); }
+    }
+  }
+
   function reload() {
     var w = WEAPONS[S.weapon];
     if (S.reloading || S.ammo[S.weapon] === w.mag || !S.player.alive) return;
@@ -436,8 +809,8 @@
     }, dur);
   }
   function switchWeapon(id) {
-    if (S.weapon === id || !WEAPONS[id]) return;
-    S.weapon = id; S.reloading = false;
+    if (S.weapon === id || !WEAPONS[id] || S.switchT > 0) return;
+    S.weapon = id; S.reloading = false; S.switchT = 0.28; // raise/lower anim, can't fire
     if (S.player.rig) window.VSCharacters.setWeapon(S.player.rig, id, S.customization.weaponSkin);
     window.VSAudio.click(); updateHUD();
   }
@@ -463,14 +836,22 @@
   function shoot() {
     var now = performance.now(), w = WEAPONS[S.weapon];
     var interval = w.interval * (S.character.id === 'blaze' && S.abilityT > 0 ? 0.75 : 1);
-    if (!S.player.alive || S.paused || S.reloading || now - S.lastShot < interval) return;
+    if (!S.player.alive || S.paused || S.reloading || S.switchT > 0 || now - S.lastShot < interval) return;
     if (S.ammo[S.weapon] <= 0) { reload(); return; }
     S.lastShot = now; S.ammo[S.weapon]--; S.shots++;
     S.recoil = 1; S.emoteT = 0;
     window.VSAudio.shoot(S.weapon);
-    // recoil
-    S.pitch = clamp(S.pitch + (S.weapon === 'sniper' ? 0.035 : 0.008), -1.2, 1.2);
+    /* recoil kick that recovers (camera pitch offset), plus a small
+       permanent climb so full-auto still needs control */
+    var kick = (S.weapon === 'sniper' ? 0.045 : S.weapon === 'smg' ? 0.011 : 0.016) *
+      (aiming ? 0.75 : 1);
+    S.recoilPitch = clamp(S.recoilPitch + kick, 0, 0.16);
+    S.recoilYaw = clamp(S.recoilYaw + (Math.random() - 0.5) * kick * 0.7, -0.05, 0.05);
+    S.pitch = clamp(S.pitch + kick * 0.22, -1.2, 1.2);
+    S.bloom = clamp(S.bloom + (S.weapon === 'sniper' ? 15 : 4.5), 0, 17);
     var spread = w.spread * (S.character.aim || 1) * (S.crouching ? 0.7 : 1) *
+      (aiming ? 0.45 : 1) * (S.grounded ? 1 : 1.7) *
+      (1 + S.bloom * 0.045) *
       (S.character.id === 'phantom' && S.abilityT > 0 ? 0.3 : 1);
     var dir = new THREE.Vector3((Math.random() - 0.5) * 2 * spread,
                                 (Math.random() - 0.5) * 2 * spread, 0.5).normalize();
@@ -479,6 +860,7 @@
     ray.far = w.range;
     var targets = S.obstacleMeshes.concat([S.groundMesh]);
     S.bots.forEach(function (b) { if (b.alive) targets.push(b.hitbox); });
+    S.barrels.forEach(function (bar) { if (bar.alive) targets.push(bar.mesh); });
     Object.keys(S.remotes).forEach(function (id) {
       if (S.remotes[id].alive) targets.push(S.remotes[id].hitbox);
     });
@@ -493,17 +875,32 @@
       Math.sin(S.yaw) * 0.7, S.crouching ? 1.0 : 1.4, Math.cos(S.yaw) * 0.7));
     var endPoint = hit ? hit.point : ray.ray.at(w.range, new THREE.Vector3());
     tracer(gunPos, endPoint, S.weapon === 'sniper' ? 0xff5a4d : 0xffd23f);
-    S.muzzle.intensity = 2.2; S.muzzle.position.copy(gunPos);
+    S.muzzle.intensity = 2.6; S.muzzle.position.copy(gunPos);
+    ejectCasing(gunPos, S.yaw);
+    if (S.flash) {
+      S.flash.position.copy(gunPos); S.flash.visible = true;
+      S.flash.material.opacity = 0.95;
+      S.flash.scale.setScalar(S.weapon === 'sniper' ? 1.5 : 0.85);
+      S.flashT = 0.045;
+    }
     if (hit && hit.object.userData.bot) {
       S.hits++;
-      var headshot = hit.point.y > 1.55;
+      var headshot = hit.point.y - hit.object.userData.bot.mesh.position.y > 1.55;
       var dmg = w.damage * (headshot ? 1.6 : 1) *
         (S.character.id === 'shadow' && S.abilityT > 0 ? 1.25 : 1);
-      damageBot(hit.object.userData.bot, dmg, true, S.playerName);
+      damageBot(hit.object.userData.bot, dmg, true, S.playerName, headshot);
     } else if (hit && hit.object.userData.remoteId) {
       S.hits++;
       hitmarker(false); window.VSAudio.hit();
       if (S.mp) S.mp.sendShoot(hit.object.userData.remoteId, S.weapon);
+    } else if (hit && hit.object.userData.barrel) {
+      var bar = hit.object.userData.barrel;
+      bar.hp -= w.damage; hitmarker(false); dmgNumber(String(Math.round(w.damage)), '');
+      burst(hit.point, 0xff7a2a, 8);
+      if (bar.hp <= 0 && bar.alive) {
+        bar.alive = false; bar.mesh.visible = false; bar.respawnT = 22;
+        explode(bar.mesh.position.clone().setY(0.8), 7.5, 95, true, S.playerName);
+      }
     } else if (hit) {
       burst(hit.point, 0xffc46b, 6);
     }
@@ -516,10 +913,12 @@
     var from = bot.mesh.position.clone().add(new THREE.Vector3(0, 1.4, 0));
     var dist = from.distanceTo(targetPos);
     bot.recoil = 1;
-    var hitChance = clamp(0.62 - dist * 0.008, 0.16, 0.55);
+    var hitChance = clamp(0.62 - dist * 0.008, 0.16, 0.55) * diff().hit;
     if (targetBot === null) {
       hitChance *= (S.character.stealth || 1);
       if (S.sprinting) hitChance *= 0.65;
+      if (S.sliding) hitChance *= 0.6;
+      if (!S.grounded) hitChance *= 0.8;
       if (S.crouching) hitChance *= 0.85;
       if (S.character.id === 'ghost' && S.abilityT > 0) hitChance *= 0.55;
     }
@@ -529,8 +928,9 @@
     tracer(from, to, bot.team === 'ally' ? 0x7dd7ff : 0xff7a4d);
     if (dist < 55) window.VSAudio.enemyShoot();
     if (hit) {
-      if (targetBot) damageBot(targetBot, bot.damage + rand(0, 4), false, bot.name);
-      else damagePlayer(bot.damage + rand(0, 4), bot.name);
+      var bdmg = (bot.damage + rand(0, 4)) * diff().dmg;
+      if (targetBot) damageBot(targetBot, bdmg, false, bot.name);
+      else damagePlayer(bdmg, bot.name, bot.mesh.position);
     }
   }
   function animateBot(bot, dt) {
@@ -544,9 +944,11 @@
       return;
     }
     var state = bot.kind === 'target' ? 'idle' :
-      bot.movingNow ? (bot.kind === 'zombie' ? 'run' : 'run') : 'idle';
+      bot.airborne ? 'jump' :
+      bot.movingNow ? 'run' : 'idle';
     window.VSCharacters.animate(bot.rig, {
-      state: state, speed: bot.movingNow ? bot.speed : 0,
+      state: state, airborne: !!bot.airborne,
+      speed: bot.movingNow ? bot.speed : 0,
       phaseAdvance: bot.movingNow ? dt * bot.speed * 2.3 : 0,
       aiming: bot.kind === 'shooter', recoil: bot.recoil + bot.flinch * 0.4,
       zombie: bot.kind === 'zombie'
@@ -585,11 +987,11 @@
       S.bots.forEach(function (b) {
         if (b.team === 'enemy' && b.alive) {
           var d = pos.distanceTo(b.mesh.position);
-          if (d < best) { best = d; targetBot = b; targetPos = b.mesh.position.clone().setY(1.2); }
+          if (d < best) { best = d; targetBot = b; targetPos = b.mesh.position.clone().setY(b.mesh.position.y + 1.2); }
         }
       });
     } else {
-      if (S.player.alive) { targetPos = S.player.mesh.position.clone().setY(1.2); best = pos.distanceTo(S.player.mesh.position); }
+      if (S.player.alive) { targetPos = S.player.mesh.position.clone().setY(S.player.mesh.position.y + 1.2); best = pos.distanceTo(S.player.mesh.position); }
       S.bots.forEach(function (b) {
         if (b.alive && b !== bot && (b.team === 'ally' || (S.mode === 'br' && b.team === 'enemy'))) {
           var d = pos.distanceTo(b.mesh.position);
@@ -625,14 +1027,32 @@
     bot.strafeTimer -= dt;
     if (bot.strafeTimer <= 0) { bot.strafeTimer = rand(0.8, 2.2); bot.strafeDir *= -1; }
     if (bot.kind !== 'zombie' && dist < 34) {
-      moveX += (dz / dist) * bot.strafeDir * 0.55;
-      moveZ += (-dx / dist) * bot.strafeDir * 0.55;
+      var sf = diff().strafe;
+      moveX += (dz / dist) * bot.strafeDir * sf;
+      moveZ += (-dx / dist) * bot.strafeDir * sf;
+    }
+    /* bots occasionally jump while fighting (harder = more often) */
+    if (bot.kind !== 'zombie') {
+      bot.jumpTimer -= dt;
+      if (bot.jumpTimer <= 0 && !bot.airborne && dist < 26) {
+        bot.jumpTimer = rand(3, 8) / (S.settings.difficulty === 'hard' ? 1.7 : 1);
+        bot.vy = 8.4; bot.airborne = true;
+      }
+    }
+    if (bot.airborne) {
+      bot.vy -= 22 * dt; pos.y += bot.vy * dt;
+      var bgh = groundHeightAt(pos.x, pos.z);
+      if (pos.y <= bgh) { pos.y = bgh; bot.vy = 0; bot.airborne = false; }
+    } else {
+      var ghNow = groundHeightAt(pos.x, pos.z);
+      if (pos.y > ghNow + 0.02) { bot.airborne = true; bot.vy = 0; }
+      else pos.y = ghNow;
     }
     var ml = Math.hypot(moveX, moveZ);
     if (ml > 0.05) {
       pos.x += (moveX / ml) * bot.speed * dt;
       pos.z += (moveZ / ml) * bot.speed * dt;
-      collide(pos, 0.5, 0);
+      collide(pos, 0.5, pos.y);
       bot.movingNow = true;
     }
 
@@ -643,14 +1063,32 @@
         bot.meleeTimer = 0.85;
         window.VSAudio.zombie();
         if (targetBot) damageBot(targetBot, bot.damage, false, 'ZOMBIE');
-        else damagePlayer(bot.damage, 'ZOMBIE');
+        else damagePlayer(bot.damage * diff().dmg, 'ZOMBIE', bot.mesh.position);
       }
     } else {
+      var los = dist < 52 && !losBlocked(pos.x, pos.z, targetPos.x, targetPos.z);
+      if (los && !bot.hadLos) bot.reactT = diff().react * rand(0.75, 1.3); // reaction time
+      bot.hadLos = los;
+      if (bot.reactT > 0) bot.reactT -= dt;
       bot.shootTimer -= dt;
-      if (bot.shootTimer <= 0) {
-        bot.shootTimer = rand(0.85, 1.7) * (S.mode === 'br' ? 1.15 : 1);
-        if (dist < 52 && !losBlocked(pos.x, pos.z, targetPos.x, targetPos.z))
+      if (bot.shootTimer <= 0 && bot.reactT <= 0) {
+        if (los) {
           botShoot(bot, targetPos, targetBot);
+          if (bot.burstLeft > 0) { bot.burstLeft--; bot.shootTimer = 0.14; }
+          else {
+            bot.burstLeft = diff().burst - 1;
+            bot.shootTimer = rand(diff().burstGap[0], diff().burstGap[1]) *
+              (S.mode === 'br' ? 1.15 : 1);
+          }
+        } else bot.shootTimer = 0.25;
+      }
+      /* telegraphed frag grenades (Normal/Hard, not at point blank) */
+      bot.grenadeCd -= dt;
+      if (bot.grenadeCd <= 0) {
+        bot.grenadeCd = rand(9, 16);
+        if (bot.team === 'enemy' && !targetBot && dist > 11 && dist < 27 && los &&
+            Math.random() < diff().grenade)
+          throwGrenade(bot);
       }
     }
     animateBot(bot, dt);
@@ -751,6 +1189,11 @@
       crouching: false, crouchToggle: false, recoil: 0, reloadStart: 0, reloadDur: 1,
       abilityCd: 0, abilityT: 0, scanT: 0, healT: 0, shield: 0, dashT: 0,
       emoteT: 0, playerDeadT: 0, endWon: false, endT: 0, moveSpeedNow: 0,
+      vel: null, coyoteT: 0, jumpBufferT: 0, jumpHeld: false, landDip: 0,
+      bobPhase: 0, sliding: false, slideT: 0, slideCd: 0, prevCrouch: false,
+      recoilPitch: 0, recoilYaw: 0, bloom: 0, switchT: 0, adsAmt: 0, shake: 0,
+      grenades: 2, grenadeProjectiles: [], barrels: [], pickups: [], casings: [],
+      lastHurtAt: 0, fpsEma: 60, fpsT: 0, qualT: 0, qualStep: 0, flashT: 0,
       player: { hp: mode === 'multiplayer' ? 100 : character.hp,
                 maxHp: mode === 'multiplayer' ? 100 : character.hp, alive: true,
                 speed: 6.2 * character.speed, mesh: null, rig: null }
@@ -759,8 +1202,11 @@
       renderer = new THREE.WebGLRenderer({ canvas: $('gameCanvas'), antialias: true });
     }
     renderer.shadowMap.enabled = S.settings.quality === 'high';
-    renderer.setPixelRatio(S.settings.quality === 'low' ? 1 :
-      Math.min(window.devicePixelRatio || 1, S.settings.quality === 'high' ? 2 : 1.5));
+    var dprCap = isTouch() ? 1.5 : (S.settings.quality === 'high' ? 2 : 1.5);
+    S.basePixelRatio = S.settings.quality === 'low' ? 1 :
+      Math.min(window.devicePixelRatio || 1, dprCap);
+    renderer.setPixelRatio(S.basePixelRatio);
+    S.vel = new THREE.Vector3();
     resize();
     camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, 320);
     buildWorld(mode);
@@ -775,6 +1221,16 @@
     S.player.mesh = mesh; S.player.rig = rig;
     S.yaw = Math.atan2(-spawn[0], -spawn[1]); // face arena centre
     S.muzzle = new THREE.PointLight(0xffa03d, 0, 14); scene.add(S.muzzle);
+    S.flash = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffc46b,
+      transparent: true, opacity: 0, depthWrite: false }));
+    S.flash.scale.setScalar(0.85); S.flash.visible = false; scene.add(S.flash);
+    spawnBarrelsAndPickups();
+    calibrateGyro();
+    buildCompass(); updateCompass();
+    var fc = $('fpsCounter');
+    if (fc) fc.classList.toggle('hidden', !S.settings.showFps);
+    var bg = $('btnGrenade');
+    if (bg) bg.style.display = mode === 'multiplayer' ? 'none' : '';
 
     setupMode();
     if (opts.remotes) opts.remotes.forEach(function (r) { addRemote(r); });
@@ -852,40 +1308,111 @@
       p.hp = Math.min(p.maxHp, p.hp + 6 * dt); // 30 HP over 5s
     }
     if (S.character.id === 'titan' && S.abilityT <= 0) S.shield = 0;
-    S.crouching = p.alive && S.grounded &&
-      (S.crouchToggle || keys.ControlLeft || keys.ControlRight);
-    S.sprinting = !!(keys.ShiftLeft || keys.ShiftRight) && fwd > 0 && !aiming && !S.crouching;
+    /* ---- v1.5 movement: accel/friction, slide, coyote+buffer jump ---- */
+    if (S.switchT > 0) S.switchT = Math.max(0, S.switchT - dt);
+    if (S.slideCd > 0) S.slideCd -= dt;
+    var crouchInput = !!(S.crouchToggle || keys.ControlLeft || keys.ControlRight);
+    var joyMag = Math.hypot(joyVec.x, joyVec.y);
+    var wantSprint = (!!(keys.ShiftLeft || keys.ShiftRight) || joyMag > 0.93) &&
+      fwd > 0.25 && !aiming;
+    /* crouch-slide: sprint + crouch press */
+    if (p.alive && S.grounded && !S.sliding && S.slideCd <= 0 &&
+        crouchInput && !S.prevCrouch && wantSprint &&
+        Math.hypot(S.vel.x, S.vel.z) > p.speed * 1.05) {
+      S.sliding = true; S.slideT = 0.72; S.slideCd = 1.1;
+      var sv = Math.hypot(S.vel.x, S.vel.z) || 1;
+      S.vel.x = S.vel.x / sv * 11.5; S.vel.z = S.vel.z / sv * 11.5;
+      S.crouchToggle = false;
+      window.VSAudio.slide(); haptic(18);
+      burst(pos.clone().setY(pos.y + 0.15), 0x9a8a76, 10);
+    }
+    S.prevCrouch = crouchInput;
+    if (S.sliding) {
+      S.slideT -= dt;
+      if (S.slideT <= 0 || !S.grounded) S.sliding = false;
+      else if (Math.random() < 0.55) burst(pos.clone().setY(pos.y + 0.12), 0x9a8a76, 2);
+    }
+    S.crouching = p.alive && S.grounded && (crouchInput || S.sliding);
+    S.sprinting = wantSprint && !S.crouching && p.alive;
     var speed = p.speed * (S.sprinting ? 1.45 : 1) * (aiming ? 0.55 : 1) *
-      (S.crouching ? (S.character.id === 'shadow' ? 0.78 : 0.55) : 1) *
+      (S.crouching && !S.sliding ? (S.character.id === 'shadow' ? 0.78 : 0.55) : 1) *
       (S.character.id === 'ghost' && S.abilityT > 0 ? 1.25 : 1) *
       (S.character.id === 'nova' && S.abilityT > 0 ? 1.20 : 1);
-    S.moveSpeedNow = 0;
-    if (p.alive && (fwd || strafe)) {
+    var fx = Math.sin(S.yaw), fz = Math.cos(S.yaw);
+    var rx = -Math.cos(S.yaw), rz = Math.sin(S.yaw);
+    var inLen = Math.hypot(fwd, strafe);
+    var tx = 0, tz = 0;
+    if (p.alive && inLen > 0.03) {
+      var mag = Math.min(1, inLen);
+      tx = (fx * fwd + rx * strafe) / (inLen || 1) * speed * mag;
+      tz = (fz * fwd + rz * strafe) / (inLen || 1) * speed * mag;
       if (Math.abs(fwd) > 0.25 || Math.abs(strafe) > 0.25) S.emoteT = 0;
-      var len = Math.hypot(fwd, strafe) || 1;
-      var fx = Math.sin(S.yaw), fz = Math.cos(S.yaw);
-      var rx = -Math.cos(S.yaw), rz = Math.sin(S.yaw);
-      pos.x += ((fx * fwd + rx * strafe) / len) * speed * dt;
-      pos.z += ((fz * fwd + rz * strafe) / len) * speed * dt;
-      collide(pos, 0.5, pos.y);
-      S.moveSpeedNow = speed;
-      if (S.grounded && !S.crouching) {
-        S.stepTimer -= dt;
-        if (S.stepTimer <= 0) { S.stepTimer = S.sprinting ? 0.3 : 0.42; window.VSAudio.footstep(); }
-      }
+    }
+    if (!p.alive) { tx = 0; tz = 0; }
+    if (S.sliding) {
+      var decay = Math.exp(-2.1 * dt); // slide friction, keeps direction
+      S.vel.x *= decay; S.vel.z *= decay;
+    } else {
+      /* grounded: snappy accel + friction; air: weak control, momentum kept */
+      var rate = S.grounded ? (inLen > 0.03 ? 11 : 9) : 1.7;
+      var k = dampF(rate, dt);
+      S.vel.x += (tx - S.vel.x) * k;
+      S.vel.z += (tz - S.vel.z) * k;
     }
     if (p.alive && S.dashT > 0) { // NOVA void dash burst
       S.dashT = Math.max(0, S.dashT - dt);
-      pos.x += Math.sin(S.yaw) * 17 * dt;
-      pos.z += Math.cos(S.yaw) * 17 * dt;
-      collide(pos, 0.5, pos.y);
-      S.moveSpeedNow = Math.max(S.moveSpeedNow, 17);
-      if (Math.random() < 0.7) burst(pos.clone().setY(0.9), 0xff6fa5, 3);
+      S.vel.x = fx * 17; S.vel.z = fz * 17;
+      if (Math.random() < 0.7) burst(pos.clone().setY(pos.y + 0.9), 0xff6fa5, 3);
     }
-    // jump / gravity
-    if (!S.grounded || pos.y > 0) {
+    pos.x += S.vel.x * dt; pos.z += S.vel.z * dt;
+    collide(pos, 0.5, pos.y);
+    S.moveSpeedNow = Math.hypot(S.vel.x, S.vel.z);
+    if (S.grounded && S.moveSpeedNow > 1.2 && !S.crouching) {
+      S.stepTimer -= dt * (S.moveSpeedNow / p.speed);
+      if (S.stepTimer <= 0) { S.stepTimer = 0.42; window.VSAudio.footstep(); }
+      S.bobPhase += dt * S.moveSpeedNow * 1.55;
+    }
+    /* jump: buffer + coyote, variable height, crate-top landing */
+    if (S.jumpBufferT > 0) S.jumpBufferT -= dt;
+    if (S.grounded) S.coyoteT = 0.12; else if (S.coyoteT > 0) S.coyoteT -= dt;
+    if (p.alive && S.jumpBufferT > 0 && (S.grounded || S.coyoteT > 0)) {
+      S.jumpBufferT = 0; S.coyoteT = 0;
+      S.vy = 8.8; S.grounded = false; S.sliding = false;
+      S.crouchToggle = false; S.emoteT = 0;
+      window.VSAudio.jump(); haptic(10);
+      burst(pos.clone().setY(pos.y + 0.1), 0x9a8a76, 6);
+    }
+    var gh = groundHeightAt(pos.x, pos.z);
+    if (!S.grounded) {
+      var fallBefore = S.vy;
       S.vy -= 22 * dt; pos.y += S.vy * dt;
-      if (pos.y <= 0) { pos.y = 0; S.vy = 0; S.grounded = true; }
+      if (S.vy <= 0 && pos.y <= gh) {
+        pos.y = gh; S.grounded = true;
+        var impact = Math.abs(fallBefore);
+        S.landDip = clamp(impact / 26, 0.05, 0.34);
+        window.VSAudio.land(impact > 11);
+        if (impact > 11) haptic(22);
+        burst(pos.clone().setY(pos.y + 0.12), 0x9a8a76, impact > 11 ? 14 : 7);
+        S.vy = 0;
+      }
+    } else if (pos.y > gh + 0.02) {
+      S.grounded = false; S.vy = 0; // walked off a crate edge (coyote applies)
+    } else pos.y = gh;
+    S.landDip = Math.max(0, S.landDip - dt * 1.5);
+    /* HP regen after 5s out of fire (single-player; pickups also heal) */
+    S.regenNow = false;
+    if (p.alive && S.mode !== 'multiplayer' && S.mode !== 'training' &&
+        p.hp < p.maxHp && performance.now() - S.lastHurtAt > 5000 && S.lastHurtAt > 0) {
+      p.hp = Math.min(p.maxHp, p.hp + 9 * dt); S.regenNow = true;
+    }
+    /* gyro pending deltas, smoothed + frame-rate independent */
+    if (gyro.pendYaw || gyro.pendPitch) {
+      var gk = dampF(20, dt);
+      S.yaw += gyro.pendYaw * gk;
+      S.pitch = clamp(S.pitch + gyro.pendPitch * gk, -1.15, 1.15);
+      gyro.pendYaw *= (1 - gk); gyro.pendPitch *= (1 - gk);
+      if (Math.abs(gyro.pendYaw) < 0.00005) gyro.pendYaw = 0;
+      if (Math.abs(gyro.pendPitch) < 0.00005) gyro.pendPitch = 0;
     }
     p.mesh.rotation.y = S.yaw;
     p.mesh.visible = true;
@@ -903,37 +1430,90 @@
       window.VSCharacters.animate(p.rig, {
         state: pState, speed: S.moveSpeedNow,
         phaseAdvance: S.moveSpeedNow > 0.4 ? dt * S.moveSpeedNow * 2.15 : 0,
-        aiming: aiming, recoil: S.recoil, crouch: S.crouching,
+        aiming: aiming, recoil: Math.max(S.recoil, S.switchT > 0 ? Math.sin(S.switchT / 0.28 * Math.PI) * 0.8 : 0), crouch: S.crouching,
         airborne: !S.grounded, emote: S.customization.emote,
         reloadT: S.reloading ? Math.min(1, (performance.now() - S.reloadStart) / S.reloadDur) : -1
       }, dt);
     }
 
-    // camera (third person)
-    var dist = aiming ? 2.1 : 5.2;
-    var head = pos.clone().add(new THREE.Vector3(0, S.crouching ? 1.22 : 1.72, 0));
+    // camera (third person): smooth ADS, head bob, land dip, shake,
+    // sprint/slide FOV kick, recoil pitch/yaw that recovers
+    S.adsAmt += ((aiming ? 1 : 0) - S.adsAmt) * dampF(11, dt);
+    S.recoilPitch = Math.max(0, S.recoilPitch - dt * 0.34);
+    S.recoilYaw *= Math.exp(-7 * dt);
+    S.bloom = Math.max(0, S.bloom - dt * 26);
+    var chEl = $('crosshair');
+    if (chEl) chEl.style.setProperty('--bloom',
+      (S.bloom + (S.moveSpeedNow > 1 ? 2.5 : 0) - S.adsAmt * 2).toFixed(1) + 'px');
+    var camYaw = S.yaw + S.recoilYaw;
+    var camPitch = clamp(S.pitch + S.recoilPitch, -1.25, 1.25);
+    var dist = 5.2 + (2.1 - 5.2) * S.adsAmt;
+    var bobAmt = S.grounded && !aiming ? clamp(S.moveSpeedNow / p.speed, 0, 1.5) : 0;
+    var headY = (S.sliding ? 0.95 : S.crouching ? 1.22 : 1.72) +
+      Math.sin(S.bobPhase * 2) * 0.035 * bobAmt - S.landDip;
+    var head = pos.clone().add(new THREE.Vector3(
+      Math.cos(S.bobPhase) * 0.02 * bobAmt, headY, 0));
     var camOffset = new THREE.Vector3(
-      -Math.sin(S.yaw) * Math.cos(S.pitch),
-      -Math.sin(S.pitch) + 0.32,
-      -Math.cos(S.yaw) * Math.cos(S.pitch)).multiplyScalar(dist);
-    var right = new THREE.Vector3(-Math.cos(S.yaw), 0, Math.sin(S.yaw));
-    camera.position.copy(head).add(camOffset).add(right.multiplyScalar(aiming ? 0.55 : 0.85));
+      -Math.sin(camYaw) * Math.cos(camPitch),
+      -Math.sin(camPitch) + 0.32,
+      -Math.cos(camYaw) * Math.cos(camPitch)).multiplyScalar(dist);
+    var right = new THREE.Vector3(-Math.cos(camYaw), 0, Math.sin(camYaw));
+    camera.position.copy(head).add(camOffset)
+      .add(right.multiplyScalar(0.85 + (0.55 - 0.85) * S.adsAmt));
+    if (S.shake > 0.003) {
+      camera.position.x += rand(-1, 1) * S.shake * 0.14;
+      camera.position.y += rand(-1, 1) * S.shake * 0.14;
+      S.shake *= Math.exp(-6 * dt);
+    }
     if (camera.position.y < 0.45) camera.position.y = 0.45;
     var look = head.clone().add(new THREE.Vector3(
-      Math.sin(S.yaw) * Math.cos(S.pitch), Math.sin(S.pitch),
-      Math.cos(S.yaw) * Math.cos(S.pitch)).multiplyScalar(12));
+      Math.sin(camYaw) * Math.cos(camPitch), Math.sin(camPitch),
+      Math.cos(camYaw) * Math.cos(camPitch)).multiplyScalar(12));
     camera.lookAt(look);
     var targetFov = aiming ? WEAPONS[S.weapon].zoom *
-      (S.character.id === 'phantom' && S.abilityT > 0 ? 0.78 : 1) : 68;
-    if (Math.abs(camera.fov - targetFov) > 0.2) {
-      camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 12);
+      (S.character.id === 'phantom' && S.abilityT > 0 ? 0.78 : 1)
+      : 68 + (S.sprinting && S.moveSpeedNow > p.speed ? 7 : 0) + (S.sliding ? 9 : 0);
+    if (Math.abs(camera.fov - targetFov) > 0.15) {
+      camera.fov += (targetFov - camera.fov) * dampF(9, dt);
       camera.updateProjectionMatrix();
+    }
+    if (S.flashT > 0) {
+      S.flashT -= dt;
+      if (S.flashT <= 0 && S.flash) S.flash.visible = false;
     }
     S.muzzle.intensity = Math.max(0, S.muzzle.intensity - dt * 26);
 
-    if (firing && p.alive) {
+    /* mobile soft aim assist + optional auto-fire (single-player only,
+       so online stays fair). Pulls aim gently toward a near-crosshair foe. */
+    var assistTarget = null, assistAngle = 1e9;
+    if (isTouch() && p.alive && S.mode !== 'multiplayer' && (aiming || firing || S.settings.autoFire)) {
+      var fwdV = new THREE.Vector3(Math.sin(S.yaw) * Math.cos(S.pitch),
+        Math.sin(S.pitch), Math.cos(S.yaw) * Math.cos(S.pitch));
+      S.bots.forEach(function (b) {
+        if (!b.alive || b.team === 'ally' || b.team === 'target' && S.mode !== 'training') return;
+        var to = b.mesh.position.clone().setY(b.mesh.position.y + 1.25).sub(
+          pos.clone().setY(pos.y + 1.6));
+        var d = to.length();
+        if (d > WEAPONS[S.weapon].range || d < 1) return;
+        var ang = fwdV.angleTo(to.normalize());
+        if (ang < assistAngle) { assistAngle = ang; assistTarget = b; }
+      });
+      if (assistTarget && assistAngle < 0.085 &&
+          !losBlocked(pos.x, pos.z, assistTarget.mesh.position.x, assistTarget.mesh.position.z)) {
+        var tp = assistTarget.mesh.position;
+        var wantYaw = Math.atan2(tp.x - pos.x, tp.z - pos.z);
+        var wantPitch = Math.atan2((tp.y + 1.25) - (pos.y + 1.6),
+          Math.hypot(tp.x - pos.x, tp.z - pos.z));
+        var pull = dampF(aiming ? 7 : 4.5, dt) * clamp(1 - assistAngle / 0.085, 0.15, 1);
+        S.yaw += wrapAngle(wantYaw - S.yaw) * pull;
+        S.pitch = clamp(S.pitch + (wantPitch - S.pitch) * pull, -1.15, 1.15);
+      } else assistTarget = null;
+    }
+    var autoFiring = !!(S.settings.autoFire && isTouch() && assistTarget &&
+      assistAngle < 0.05 && p.alive && S.mode !== 'multiplayer');
+    if ((firing || autoFiring) && p.alive) {
       shoot();
-      if (!WEAPONS[S.weapon].auto) firing = false;
+      if (!WEAPONS[S.weapon].auto && firing) firing = false;
     }
 
     // bots + remotes
@@ -956,8 +1536,11 @@
       } else {
         var rSpeed = dt > 0 ? moved / dt : 0;
         window.VSCharacters.animate(r.rig, {
-          state: (r.act & 2) ? 'emote' : rSpeed > 8 ? 'sprint' : rSpeed > 4.5 ? 'run' :
+          state: (r.act & 2) ? 'emote' :
+                 ((r.act & 16) || r.mesh.position.y > 0.18) ? 'jump' :
+                 rSpeed > 8 ? 'sprint' : rSpeed > 4.5 ? 'run' :
                  rSpeed > 0.5 ? 'walk' : 'idle',
+          airborne: !!((r.act & 16) || r.mesh.position.y > 0.18),
           speed: rSpeed, phaseAdvance: moved * 2.15,
           aiming: true, recoil: r.recoil, crouch: !!(r.act & 1),
           emote: (r.rig.custom && r.rig.custom.emote) || 'victory'
@@ -979,9 +1562,38 @@
         e.obj.geometry.attributes.position.needsUpdate = true;
         e.obj.material.opacity = clamp(e.life / 0.7, 0, 1);
       } else if (e.obj.material) e.obj.material.opacity = clamp(e.life / 0.07, 0, 1);
-      if (e.life <= 0) { scene.remove(e.obj); return false; }
+      if (e.life <= 0) {
+        if (e.kind === 'tracer') e.obj.visible = false; // back to pool
+        else scene.remove(e.obj);
+        return false;
+      }
       return true;
     });
+
+    updateExplosives(dt);
+    /* FPS meter + auto quality (step pixel ratio / shadows down if slow) */
+    if (dt > 0) S.fpsEma += ((1 / dt) - S.fpsEma) * 0.05;
+    S.fpsT -= dt;
+    if (S.fpsT <= 0) {
+      S.fpsT = 0.5;
+      var fEl = $('fpsCounter');
+      if (fEl && S.settings.showFps) fEl.textContent = Math.round(S.fpsEma) + ' FPS';
+    }
+    S.qualT += dt;
+    if (S.qualT > 2.5) {
+      S.qualT = 0;
+      if (S.fpsEma < 45 && S.qualStep < 2) {
+        S.qualStep++;
+        renderer.setPixelRatio(Math.max(1, S.basePixelRatio - S.qualStep * 0.35));
+        if (S.qualStep >= 2) renderer.shadowMap.enabled = false;
+        resize();
+      } else if (S.fpsEma > 58 && S.qualStep > 0) {
+        S.qualStep--;
+        renderer.setPixelRatio(Math.max(1, S.basePixelRatio - S.qualStep * 0.35));
+        if (S.settings.quality === 'high') renderer.shadowMap.enabled = true;
+        resize();
+      }
+    }
 
     // mode timers
     if (S.mode === 'br' && p.alive) {
@@ -1017,7 +1629,7 @@
       S.respawnTimer -= dt;
       if (S.respawnTimer <= 0 && S.mode === 'tdm') {
         p.hp = p.maxHp; p.alive = true; S.playerDeadT = 0;
-        p.mesh.rotation.x = 0;
+        p.mesh.rotation.x = 0; S.grenades = 2; S.vel.set(0, 0, 0);
         pos.set(SPAWNS[0][0], 0, SPAWNS[0][1]);
         banner('BACK IN THE FIGHT', 1400);
         updateHUD();
@@ -1029,7 +1641,8 @@
       if (S.stateTimer <= 0) {
         S.stateTimer = 0.066;
         var act = (S.crouching ? 1 : 0) | (S.emoteT > 0 ? 2 : 0) |
-                  (S.abilityT > 0 ? 4 : 0) | (firing ? 8 : 0);
+                  (S.abilityT > 0 ? 4 : 0) | (firing ? 8 : 0) |
+                  (!S.grounded ? 16 : 0); // airborne: remote jump anim + y sync
         S.mp.sendState(pos.x, pos.y, pos.z, S.yaw, act);
       }
     }
@@ -1040,7 +1653,13 @@
       updateAbilityHud();
       $('healthFill').style.width = clamp(p.hp / p.maxHp * 100, 0, 100) + '%';
       $('healthText').textContent = Math.max(0, Math.ceil(p.hp)) +
-        (S.shield > 0 ? ' 🛡' + Math.ceil(S.shield) : '');
+        (S.shield > 0 ? ' 🛡' + Math.ceil(S.shield) : '') + (S.regenNow ? ' +' : '');
+      updateCompass();
+      var lh = $('lowHp');
+      if (lh) lh.style.opacity = p.alive && p.hp < p.maxHp * 0.35
+        ? String(0.45 + 0.3 * Math.sin(performance.now() / 280)) : '0';
+      var hb = document.querySelector('.health-bar');
+      if (hb) hb.classList.toggle('regen', !!S.regenNow);
     }
   }
 
@@ -1064,8 +1683,9 @@
     document.addEventListener('keydown', function (e) {
       keys[e.code] = true;
       if (!S || !S.running) return;
-      if (e.code === 'Space') { e.preventDefault(); jump(); }
+      if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) jump(); }
       if (e.code === 'KeyR') reload();
+      if (e.code === 'KeyG' && !e.repeat) throwGrenade(null);
       if (e.code === 'KeyQ') activateAbility();
       if (e.code === 'KeyB') playEmote();
       if (e.code === 'KeyC' && !e.repeat) S.crouchToggle = !S.crouchToggle;
@@ -1074,7 +1694,10 @@
       if (e.code === 'Digit3') switchWeapon('sniper');
       if (e.code === 'KeyP') togglePause();
     });
-    document.addEventListener('keyup', function (e) { keys[e.code] = false; });
+    document.addEventListener('keyup', function (e) {
+      keys[e.code] = false;
+      if (e.code === 'Space') jumpRelease(); // variable jump height
+    });
 
     canvas.addEventListener('mousedown', function (e) {
       if (!S || !S.running || S.paused) return;
@@ -1139,40 +1762,78 @@
     canvas.addEventListener('touchend', endTouch);
     canvas.addEventListener('touchcancel', endTouch);
 
-    // joystick
+    // dynamic joystick: base appears where the thumb lands (left zone,
+    // or right zone in left-hand mode); full push = sprint
     var joy = $('joystick'), knob = $('joystickKnob'), joyId = null;
+    var joyBase = null;
+    function joyPlace(t) {
+      var r = 64; // half of 128px base
+      var cx = clamp(t.clientX, r + 6, innerWidth - r - 6);
+      var cy = clamp(t.clientY, r + 6, innerHeight - r - 6);
+      joyBase = { x: cx, y: cy };
+      joy.style.left = (cx - r) + 'px'; joy.style.right = 'auto';
+      joy.style.top = (cy - r) + 'px'; joy.style.bottom = 'auto';
+    }
     function joyMove(t) {
-      var r = joy.getBoundingClientRect();
-      var dx = t.clientX - (r.left + r.width / 2), dy = t.clientY - (r.top + r.height / 2);
-      var d = Math.hypot(dx, dy), max = r.width / 2 - 8;
+      if (!joyBase) joyPlace(t);
+      var dx = t.clientX - joyBase.x, dy = t.clientY - joyBase.y;
+      var d = Math.hypot(dx, dy), max = 56;
       if (d > max) { dx *= max / d; dy *= max / d; }
       knob.style.transform = 'translate(calc(-50% + ' + dx + 'px), calc(-50% + ' + dy + 'px))';
-      joyVec.x = dx / max; joyVec.y = dy / max;
+      var dead = 0.12;
+      joyVec.x = Math.abs(dx / max) < dead ? 0 : dx / max;
+      joyVec.y = Math.abs(dy / max) < dead ? 0 : dy / max;
     }
-    joy.addEventListener('touchstart', function (e) {
-      joyId = e.changedTouches[0].identifier; joyMove(e.changedTouches[0]); e.preventDefault();
-    }, { passive: false });
-    joy.addEventListener('touchmove', function (e) {
+    function joyStart(e) {
+      if (joyId !== null) return;
+      var t = e.changedTouches[0];
+      joyId = t.identifier; joyPlace(t); joyMove(t); e.preventDefault();
+    }
+    function joyTrack(e) {
       for (var i = 0; i < e.changedTouches.length; i++)
         if (e.changedTouches[i].identifier === joyId) joyMove(e.changedTouches[i]);
       e.preventDefault();
-    }, { passive: false });
-    var joyEnd = function () {
-      joyId = null; joyVec.x = 0; joyVec.y = 0;
-      knob.style.transform = 'translate(-50%,-50%)';
+    }
+    var joyEnd = function (e) {
+      for (var i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier !== joyId) continue;
+        joyId = null; joyBase = null; joyVec.x = 0; joyVec.y = 0;
+        knob.style.transform = 'translate(-50%,-50%)';
+        joy.style.left = ''; joy.style.right = ''; joy.style.top = ''; joy.style.bottom = '';
+      }
     };
-    joy.addEventListener('touchend', joyEnd); joy.addEventListener('touchcancel', joyEnd);
+    var zone = $('joystickZone');
+    zone.addEventListener('touchstart', joyStart, { passive: false });
+    zone.addEventListener('touchmove', joyTrack, { passive: false });
+    zone.addEventListener('touchend', joyEnd);
+    zone.addEventListener('touchcancel', joyEnd);
 
     function holdBtn(id, on, off) {
-      var el = $(id);
-      el.addEventListener('touchstart', function (e) { e.preventDefault(); el.classList.add('held'); on(); }, { passive: false });
-      el.addEventListener('touchend', function (e) { e.preventDefault(); el.classList.remove('held'); if (off) off(); }, { passive: false });
+      var el = $(id); if (!el) return;
+      var myTouch = null;
+      el.addEventListener('touchstart', function (e) {
+        e.preventDefault();
+        if (myTouch !== null) return;
+        myTouch = e.changedTouches[0].identifier;
+        el.classList.add('held'); on();
+      }, { passive: false });
+      var end = function (e) {
+        for (var i = 0; i < e.changedTouches.length; i++) {
+          if (e.changedTouches[i].identifier !== myTouch) continue;
+          e.preventDefault(); myTouch = null;
+          el.classList.remove('held'); if (off) off();
+        }
+      };
+      el.addEventListener('touchend', end, { passive: false });
+      el.addEventListener('touchcancel', end, { passive: false });
       el.addEventListener('mousedown', function () { on(); });
       el.addEventListener('mouseup', function () { if (off) off(); });
     }
     holdBtn('btnShoot', function () { firing = true; }, function () { firing = false; });
-    holdBtn('btnAim', function () { aiming = !aiming; $('btnAim').classList.toggle('held', aiming); });
-    holdBtn('btnJump', function () { jump(); });
+    holdBtn('btnAim', function () { aiming = !aiming; $('btnAim').classList.toggle('held', aiming); },
+      function () { $('btnAim').classList.toggle('held', aiming); });
+    holdBtn('btnJump', function () { jump(); }, function () { jumpRelease(); });
+    holdBtn('btnGrenade', function () { throwGrenade(null); });
     holdBtn('btnReload', function () { if (S) reload(); });
     holdBtn('btnWeapon', function () {
       if (!S) return;
@@ -1181,13 +1842,27 @@
     });
     holdBtn('btnCrouch', function () {
       if (!S) return;
-      S.crouchToggle = !S.crouchToggle;
-      $('btnCrouch').classList.toggle('held', S.crouchToggle);
+      S.crouchToggle = true; // hold to crouch; sprint+hold = slide
+    }, function () {
+      if (!S) return;
+      S.crouchToggle = false;
+      $('btnCrouch').classList.remove('held');
     });
     holdBtn('btnAbility', function () { activateAbility(); });
     holdBtn('btnEmote', function () { playEmote(); });
 
     $('pauseBtn').addEventListener('click', function () { togglePause(); });
+    var grb = $('gyroRecenterBtn');
+    if (grb) grb.addEventListener('click', function () {
+      if (!S || (S.settings.gyro || 'off') === 'off') {
+        banner('GYRO AIM IS OFF — ENABLE IT IN SETTINGS', 1800); return;
+      }
+      enableGyro().then(function (res) {
+        calibrateGyro();
+        banner(res.ok ? '🎯 GYRO RECENTERED' : 'GYRO UNAVAILABLE ON THIS DEVICE', 1500);
+        if (res.ok) window.VSAudio.uiConfirm();
+      });
+    });
     $('resumeBtn').addEventListener('click', function () { togglePause(false); });
     $('restartBtn').addEventListener('click', function () {
       if (callbacks.onRestart) callbacks.onRestart();
@@ -1212,9 +1887,14 @@
     S.pitch = clamp(S.pitch + (S.settings.invertY ? dy : -dy) * sens, -1.15, 1.15);
   }
   function jump() {
-    if (!S || !S.running || S.paused || !S.player.alive || !S.grounded) return;
-    S.vy = 8.6; S.grounded = false; S.crouchToggle = false; S.emoteT = 0;
-    window.VSAudio.jump();
+    if (!S || !S.running || S.paused || !S.player.alive) return;
+    S.jumpBufferT = 0.14; // fires on landing / within coyote window
+    S.jumpHeld = true;
+  }
+  function jumpRelease() {
+    if (!S) return;
+    S.jumpHeld = false;
+    if (!S.grounded && S.vy > 3.4) S.vy = 3.4; // tap = short hop
   }
   function togglePause(force) {
     if (!S || S.ended) return;
@@ -1233,6 +1913,8 @@
     var wasMp = S && S.mode === 'multiplayer';
     S = null; firing = false; aiming = false; keys = {}; joyVec = { x: 0, y: 0 };
     var bc = $('btnCrouch'); if (bc) bc.classList.remove('held');
+    var ba = $('btnAim'); if (ba) ba.classList.remove('held');
+    var lh = $('lowHp'); if (lh) lh.style.opacity = '0';
     if (callbacks.onQuit) callbacks.onQuit(wasMp);
   }
 
@@ -1241,6 +1923,11 @@
     init: function (cb) { callbacks = cb || {}; bindInput(); },
     start: start,
     isTouch: isTouch,
+    enableGyro: enableGyro,
+    calibrateGyro: calibrateGyro,
+    throwGrenade: function () { throwGrenade(null); },
+    _test: { gyroForward: gyroForward, groundHeightAt: groundHeightAt,
+             wrapAngle: wrapAngle, DIFF: DIFF },
     requestLock: function () {
       if (!isTouch()) lockPointer(); else $('lockPrompt').classList.add('hidden');
     },
@@ -1260,10 +1947,11 @@
     remoteHit: function (targetId, shooterId, hp, myId) {
       if (!S) return;
       if (targetId === myId) {
-        S.player.hp = hp;
+        S.player.hp = hp; S.lastHurtAt = performance.now();
         var f = $('damageFlash'); f.style.opacity = '1';
         setTimeout(function () { f.style.opacity = '0'; }, 130);
-        window.VSAudio.hurt(); updateHUD();
+        if (S.remotes[shooterId]) damageDirection(S.remotes[shooterId].mesh.position);
+        window.VSAudio.hurt(); haptic(35); updateHUD();
       } else if (S.remotes[targetId]) {
         var r = S.remotes[targetId]; r.hp = hp;
         r.hb.fg.scale.x = 1.18 * clamp(hp / 100, 0, 1);
@@ -1296,7 +1984,7 @@
       if (!S) return;
       if (playerId === myId) {
         S.player.alive = true; S.player.hp = hp; S.playerDeadT = 0;
-        S.player.mesh.rotation.x = 0;
+        S.player.mesh.rotation.x = 0; S.vel.set(0, 0, 0); S.vy = 0;
         S.player.mesh.position.set(x, y, z);
         banner('BACK IN THE FIGHT', 1400);
       } else if (S.remotes[playerId]) {
