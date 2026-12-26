@@ -1,5 +1,5 @@
 /* VOID STRIKES 1 — lobby, profile, character selection/customization,
-   settings, multiplayer client (v1.2) */
+   settings, multiplayer client (v1.3 public launch) */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -328,15 +328,74 @@
         $('gameWrap').classList.add('hidden');
         $('lobby').classList.remove('hidden');
         bgRunning = true; animateBg(); showPanel('multiplayer');
-        mpStatus('Match finished. Press START MATCH to play again with your squad.', 'ok');
+        mpStatus('Back in the room. Press START MATCH, or vote REMATCH on the end screen next time.', 'ok');
       } else startMatch(currentMode);
     },
+    onRematch: function () { mpSend({ type: 'rematch' }); },
     onQuit: function () {
       $('gameWrap').classList.add('hidden');
       $('lobby').classList.remove('hidden');
       bgRunning = true; animateBg(); renderProfile();
     }
   });
+
+
+  /* ---------- v1.3 public share / invite / online count ---------- */
+  var GAME_URL = (location.protocol === 'http:' || location.protocol === 'https:')
+    ? location.origin + '/' : 'https://void-strikes-1.onrender.com/';
+  var SHARE_TEXT = '🔥 VOID STRIKES 1 — free 3D shooter in your browser! Battle Royale, online rooms, 8 operators. ENTER THE BATTLE. BECOME THE LEGEND. Play: ' + GAME_URL;
+  function copyText(text, btn, doneLabel) {
+    function done() {
+      if (!btn) return;
+      var old = btn.textContent; btn.textContent = doneLabel || 'COPIED ✓';
+      setTimeout(function () { btn.textContent = old; }, 1800);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(); });
+    } else fallbackCopy();
+    function fallbackCopy() {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta); done();
+    }
+  }
+  function whatsappShare(text) {
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-share]'), function (btn) {
+    btn.addEventListener('click', function () {
+      window.VSAudio.unlock(); window.VSAudio.click();
+      var kind = btn.getAttribute('data-share');
+      if (kind === 'copy') copyText(GAME_URL, btn, 'LINK COPIED ✓');
+      else if (kind === 'whatsapp') whatsappShare(SHARE_TEXT);
+      else if (navigator.share) {
+        navigator.share({ title: 'VOID STRIKES 1', text: SHARE_TEXT, url: GAME_URL }).catch(function () {});
+      } else copyText(SHARE_TEXT, btn, 'COPIED — PASTE ANYWHERE ✓');
+    });
+  });
+  function inviteLink() { return mp.code ? GAME_URL + '?room=' + mp.code : GAME_URL; }
+  $('mpInviteCopyBtn').addEventListener('click', function () {
+    if (mp.code) copyText(inviteLink(), this, 'INVITE LINK COPIED ✓');
+  });
+  $('mpInviteWaBtn').addEventListener('click', function () {
+    if (!mp.code) return;
+    whatsappShare('⚔ Join my VOID STRIKES 1 room ' + mp.code + '! Tap to join instantly: ' + inviteLink());
+  });
+  function pollOnlineCount() {
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+    fetch('/health').then(function (r) { return r.json(); }).then(function (h) {
+      var label = h.players + (h.players === 1 ? ' PLAYER' : ' PLAYERS') + ' ONLINE NOW' +
+        (h.rooms ? ' · ' + h.rooms + (h.rooms === 1 ? ' ROOM' : ' ROOMS') : '');
+      Array.prototype.forEach.call(document.querySelectorAll('.online-count'), function (el) {
+        el.textContent = label;
+        el.parentElement.classList.remove('hidden');
+      });
+    }).catch(function () { /* count is a bonus; never break the lobby */ });
+  }
+  pollOnlineCount();
+  setInterval(pollOnlineCount, 15000);
 
   /* ---------- multiplayer client ---------- */
   var mp = { ws: null, code: null, myId: null, players: new Map() };
@@ -397,8 +456,13 @@
           $('mpRoomCode').textContent = msg.code;
           $('mpRoom').classList.remove('hidden');
           renderMpPlayers();
-          mpStatus((msg.type === 'created' ? 'Room created! Share code ' + msg.code + ' with friends.' :
-            'Joined room ' + msg.code + '.') + ' Press START MATCH when your squad is ready.', 'ok');
+          mpStatus((msg.quick
+              ? (msg.type === 'created' ? '⚡ Quick Match: new public room ' + msg.code + ' created — send the invite link so players can join!'
+                                        : '⚡ Quick Match: joined public room ' + msg.code + '!')
+              : (msg.type === 'created' ? 'Room created! Send friends the INVITE LINK below (or code ' + msg.code + ').'
+                                        : 'Joined room ' + msg.code + '.')) +
+            ' Press START MATCH when your squad is ready.', 'ok');
+          $('mpRematchStatus').classList.add('hidden');
           chatLine('VOID', 'Welcome to room ' + msg.code);
           break;
         case 'player_joined':
@@ -430,8 +494,24 @@
           window.VSGame.remoteRespawn(msg.playerId, msg.x, msg.y, msg.z, msg.hp, mp.myId);
           break;
         case 'match_started':
+          if (Array.isArray(msg.players))
+            mp.players = new Map(msg.players.map(function (p) { return [p.id, p]; }));
+          renderMpPlayers();
+          $('mpRematchStatus').classList.add('hidden');
+          if (msg.rematch) chatLine('VOID', '⚔ REMATCH! Scores reset — first to 10 kills again.');
           startMatch('multiplayer');
           break;
+        case 'match_over':
+          chatLine('VOID', '🏆 ' + nameOf(msg.winnerId) + ' wins the match! Vote REMATCH on the end screen.');
+          break;
+        case 'rematch_status': {
+          var txt = '⚔ REMATCH votes: ' + msg.votes + '/' + msg.total +
+            (msg.names && msg.names.length ? ' (' + msg.names.join(', ') + ')' : '') +
+            ' — starts when everyone votes.';
+          var rs = $('rematchStatus'); rs.textContent = txt; rs.classList.remove('hidden');
+          var ms = $('mpRematchStatus'); ms.textContent = txt; ms.classList.remove('hidden');
+          break;
+        }
         case 'chat':
           chatLine(msg.from, msg.text);
           break;
@@ -441,6 +521,11 @@
       }
     };
   }
+  $('mpQuickBtn').addEventListener('click', function () {
+    window.VSAudio.unlock(); window.VSAudio.click();
+    mpStatus('⚡ Finding a public room…');
+    connectMp({ type: 'quick_join', name: profile.name, character: profile.character, custom: customFor(profile.character) });
+  });
   $('mpCreateBtn').addEventListener('click', function () {
     window.VSAudio.unlock();
     connectMp({ type: 'create', name: profile.name, character: profile.character, custom: customFor(profile.character) });
@@ -981,6 +1066,24 @@
   }, { once: true });
   window.VSAudio.setSettings(settings);
   renderCards(); renderProfile(); bindSettings(); drawMapPreview(); animateBg();
+
+  /* Invite link: ?room=CODE opens ONLINE, prefills and auto-joins. */
+  (function () {
+    var code = null;
+    try { code = new URLSearchParams(location.search).get('room'); } catch (e) {}
+    if (!code) return;
+    code = code.trim().toUpperCase().slice(0, 6);
+    if (!code) return;
+    $('mpCodeInput').value = code;
+    showPanel('multiplayer');
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      mpStatus('Invite link detected — joining room ' + code + ' as ' + profile.name + '…');
+      connectMp({ type: 'join', code: code, name: profile.name, character: profile.character, custom: customFor(profile.character) });
+    } else {
+      mpStatus('Invite for room ' + code + ': online rooms need the live game at ' + GAME_URL + '?room=' + code, 'err');
+    }
+  })();
 
   var steps = ['DEPLOYING TO THE VOID…', 'LOADING OPERATORS…', 'ARMING WEAPONS…', 'BUILDING VOID CITY…', 'READY, LEGEND.'];
   var step = 0;

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES 1 — multiplayer + static file server (v1.1)
+VOID STRIKES 1 — multiplayer + static file server (v1.3)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -16,6 +16,7 @@ Run locally:  python backend/server.py   then open http://localhost:8765
 This project is completely separate from CHAOS X.
 """
 import asyncio
+import base64
 import json
 import mimetypes
 import os
@@ -113,9 +114,50 @@ class Room:
         self.code = code
         self.players = {}  # id -> Player
         self.started = False
+        self.finished = False
+        self.host_id = None
+        self.rematch_votes = set()
 
 
 rooms = {}
+peak_players = 0
+
+
+def player_count():
+    return sum(len(r.players) for r in rooms.values())
+
+
+async def start_match(room, rematch=False):
+    """Server-owned reset + start: hp/scores/spawns all reset here."""
+    room.started = True
+    room.finished = False
+    room.rematch_votes.clear()
+    for pl in room.players.values():
+        pl.hp = 100
+        pl.kills = 0
+        pl.deaths = 0
+        pl.alive = True
+        pl.last_shot = 0.0
+        place_at_spawn(pl, room)
+    await broadcast(room, {"type": "match_started", "code": room.code,
+                           "rematch": rematch,
+                           "players": [pl.public() for pl in room.players.values()]})
+
+
+async def rematch_status(room):
+    await broadcast(room, {"type": "rematch_status",
+                           "votes": len(room.rematch_votes),
+                           "total": len(room.players),
+                           "names": [room.players[i].name for i in room.rematch_votes
+                                     if i in room.players]})
+
+
+async def maybe_rematch(room):
+    if (room.finished and len(room.players) >= 2
+            and len(room.rematch_votes) >= len(room.players)):
+        await start_match(room, rematch=True)
+        return True
+    return False
 
 
 def new_code():
@@ -180,7 +222,14 @@ async def handle_shoot(player, msg):
                                "killerId": player.id,
                                "scores": {p.id: {"kills": p.kills, "deaths": p.deaths}
                                           for p in room.players.values()}})
-        asyncio.create_task(respawn(target, room))
+        if player.kills >= 10 and not room.finished:
+            room.finished = True
+            room.rematch_votes.clear()
+            await broadcast(room, {"type": "match_over", "winnerId": player.id,
+                                   "scores": {p.id: {"kills": p.kills, "deaths": p.deaths}
+                                              for p in room.players.values()}})
+        else:
+            asyncio.create_task(respawn(target, room))
 
 
 async def respawn(player, room):
@@ -204,8 +253,22 @@ async def handler(ws):
                 continue
             kind = msg.get("type")
 
-            if kind in ("create", "join") and player is None:
-                if kind == "create":
+            if kind in ("create", "join", "quick_join") and player is None:
+                quick = False
+                if kind == "quick_join":
+                    # Public quick match: join the fullest open lobby, else create.
+                    open_rooms = [r for r in rooms.values()
+                                  if not r.started and not r.finished
+                                  and 0 < len(r.players) < MAX_PLAYERS]
+                    if open_rooms:
+                        room = max(open_rooms, key=lambda r: len(r.players))
+                        kind = "join"
+                    else:
+                        room = Room(new_code())
+                        rooms[room.code] = room
+                        kind = "create"
+                    quick = True
+                elif kind == "create":
                     room = Room(new_code())
                     rooms[room.code] = room
                 else:
@@ -220,9 +283,15 @@ async def handler(ws):
                                 msg.get("character", "raven"), msg.get("custom"))
                 player.room = room
                 room.players[player.id] = player
+                if room.host_id is None:
+                    room.host_id = player.id
                 place_at_spawn(player, room)
+                global peak_players
+                peak_players = max(peak_players, player_count())
                 await send(player, {"type": "created" if kind == "create" else "joined",
                                     "code": room.code, "playerId": player.id,
+                                    "hostId": room.host_id, "quick": quick,
+                                    "started": room.started, "finished": room.finished,
                                     "players": [p.public() for p in room.players.values()]})
                 await broadcast(room, {"type": "player_joined", "player": player.public()},
                                 exclude=player.id)
@@ -249,8 +318,17 @@ async def handler(ws):
                 await handle_shoot(player, msg)
 
             elif kind == "start":
-                player.room.started = True
-                await broadcast(player.room, {"type": "match_started", "code": player.room.code})
+                await start_match(player.room)
+
+            elif kind == "rematch":
+                room = player.room
+                if not room.finished:
+                    await send(player, {"type": "error",
+                                        "message": "Rematch opens after the match ends (first to 10 kills)."})
+                else:
+                    room.rematch_votes.add(player.id)
+                    if not await maybe_rematch(room):
+                        await rematch_status(room)
 
             elif kind == "chat":
                 text = str(msg.get("text", ""))[:200].strip()
@@ -265,8 +343,13 @@ async def handler(ws):
         if player is not None and player.room is not None:
             room = player.room
             room.players.pop(player.id, None)
+            room.rematch_votes.discard(player.id)
+            if room.host_id == player.id:
+                room.host_id = next(iter(room.players), None)
             if room.players:
                 await broadcast(room, {"type": "player_left", "playerId": player.id, "name": player.name})
+                if room.finished and not await maybe_rematch(room):
+                    await rematch_status(room)
             else:
                 rooms.pop(room.code, None)
 
@@ -288,10 +371,18 @@ def process_request(connection, request):
     path = request.path.split("?")[0]
     if path == "/ws":
         return None  # continue WebSocket handshake
+    if path == "/og.png":
+        try:
+            from og_image import OG_PNG_B64
+        except ImportError:  # when run as a package / different cwd
+            import sys
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from og_image import OG_PNG_B64
+        return http_response(200, base64.b64decode(OG_PNG_B64), "image/png")
     if path == "/health":
         body = json.dumps({"status": "ok", "game": "VOID STRIKES 1",
-                           "version": "1.2.2", "rooms": len(rooms),
-                           "players": sum(len(r.players) for r in rooms.values())})
+                           "version": "1.3.0", "rooms": len(rooms),
+                           "players": player_count(), "peakPlayers": peak_players})
         return http_response(200, body, "application/json")
     if path.startswith("/models/") and path.endswith((".glb", ".gltf")):
         models_dir = (ROOT / "models").resolve()

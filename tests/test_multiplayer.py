@@ -5,7 +5,7 @@ Usage: start the server first, then:
     VS1_PORT=8899 python tests/test_multiplayer.py
 Checks: room create, join by code, position sync, server-validated
 shot (health drops by the server's damage value), cooldown rejection,
-chat, and /health over HTTP.
+chat, quick_join, rematch gating, and /health over HTTP.
 """
 import asyncio
 import json
@@ -102,6 +102,20 @@ async def main():
         chat = await recv_type(b, {"chat"})
         assert chat["from"] == "ALPHA" and chat["text"] == "gg squad", chat
         print("PASS chat:", chat)
+
+        # v1.3 quick match: third client joins the open (not started) room
+        async with websockets.connect(WS) as c:
+            await c.send(json.dumps({"type": "quick_join", "name": "CHARLIE",
+                                     "character": "ghost"}))
+            q = await recv_type(c, {"joined", "created"})
+            assert q["type"] == "joined" and q["code"] == code and q["quick"], q
+            assert len(q["players"]) == 3, q
+            print("PASS quick_join joined open room:", q["code"])
+            # rematch before match end is rejected with an error
+            await c.send(json.dumps({"type": "rematch"}))
+            err = await recv_type(c, {"error"})
+            assert "Rematch" in err["message"], err
+            print("PASS rematch gated until match end:", err["message"])
 
     print("\nALL MULTIPLAYER TESTS PASSED")
 

@@ -684,6 +684,12 @@
        ['TIME', mins + 's'], ['XP EARNED', '+' + (result.kills * 25 + (won ? 100 : 30))],
        ['COINS 🪙', '+' + coins]]
       .map(function (s) { return '<div class="stat-box"><b>' + s[1] + '</b><span>' + s[0] + '</span></div>'; }).join('');
+    var isMp = S.mode === 'multiplayer';
+    $('rematchBtn').classList.toggle('hidden', !isMp);
+    $('againBtn').classList.toggle('hidden', isMp);
+    $('rematchStatus').classList.add('hidden');
+    $('rematchBtn').disabled = false;
+    $('rematchBtn').textContent = '⚔ REMATCH';
     $('endScreen').classList.remove('hidden');
     if (callbacks.onEnd) callbacks.onEnd(result);
   }
@@ -1189,6 +1195,14 @@
     $('quitBtn').addEventListener('click', quit);
     $('againBtn').addEventListener('click', function () {
       if (callbacks.onRestart) callbacks.onRestart();
+    });
+    $('rematchBtn').addEventListener('click', function () {
+      $('rematchBtn').disabled = true;
+      $('rematchBtn').textContent = 'REMATCH VOTED ✓';
+      var st = $('rematchStatus');
+      st.textContent = 'Waiting for the whole squad to vote REMATCH…';
+      st.classList.remove('hidden');
+      if (callbacks.onRematch) callbacks.onRematch();
     });
     $('lobbyBtn').addEventListener('click', quit);
   }

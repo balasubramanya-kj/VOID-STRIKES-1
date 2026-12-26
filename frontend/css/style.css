@@ -336,3 +336,14 @@ body.operators-open .bg-vignette{background:radial-gradient(ellipse at 50% 30%,t
   .tbtn.shoot{width:72px;height:72px}
   #joystick{bottom:88px}
 }
+
+/* ---------- v1.3 public launch: share / online count / quick match ---------- */
+.online-pill{display:inline-block;margin:14px auto 4px;padding:7px 16px;border:1px solid rgba(94,224,122,.55);color:#5ee07a;font-weight:800;letter-spacing:2px;font-size:13px;background:rgba(10,26,14,.75);border-radius:999px}
+.hero .online-pill{display:block;width:max-content}
+.share-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:14px 0 6px}
+.share-btn{font-size:13px;letter-spacing:1.5px;padding:11px 18px}
+.share-btn.wa{border-color:#25d366;color:#25d366}
+.share-btn.wa:hover{background:rgba(37,211,102,.14);color:#5ee07a}
+.mp-share{justify-content:flex-start;margin:0 0 16px}
+.quick-match{font-size:19px;padding:16px 42px;letter-spacing:2px}
+.rematch-status{color:#ffd23f;font-weight:800;letter-spacing:1.5px;margin:10px 0}

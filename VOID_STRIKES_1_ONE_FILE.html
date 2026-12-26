@@ -3,9 +3,22 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<!-- VOID STRIKES 1 ONE FILE v1.2.2: double-click to play single-player. Online rooms need RUN_VOID_STRIKES_1.bat server. -->
+<!-- VOID STRIKES 1 ONE FILE v1.3: double-click to play single-player. Online/quick match/invites: https://void-strikes-1.onrender.com -->
 <title>VOID STRIKES 1 — Enter The Battle. Become The Legend.</title>
-<meta name="description" content="VOID STRIKES 1: a 3D browser shooter. Battle Royale, Team Deathmatch, Zombie Apocalypse, Solo Survival, Training Ground and online rooms.">
+<meta name="description" content="VOID STRIKES 1 — free 3D shooter in your browser. Battle Royale, Team Deathmatch 4v4, Zombie Apocalypse, Solo Survival, Training Ground, 8 operators and online squad rooms. ENTER THE BATTLE. BECOME THE LEGEND.">
+<meta name="theme-color" content="#e10600">
+<meta name="keywords" content="VOID STRIKES 1, browser shooter, battle royale, multiplayer game, free online game">
+<link rel="canonical" href="https://void-strikes-1.onrender.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="VOID STRIKES 1">
+<meta property="og:title" content="VOID STRIKES 1 — Enter The Battle. Become The Legend.">
+<meta property="og:description" content="Free 3D shooter in your browser: Battle Royale, Team Deathmatch, Zombie Apocalypse, 8 operators, online squad rooms with invite links and quick match.">
+<meta property="og:url" content="https://void-strikes-1.onrender.com/">
+<meta property="og:image" content="https://void-strikes-1.onrender.com/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="VOID STRIKES 1 — Enter The Battle. Become The Legend.">
+<meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 8 operators. Play instantly — no download.">
+<meta name="twitter:image" content="https://void-strikes-1.onrender.com/og.png">
 <style>
 /* VOID STRIKES 1 — black / dark grey / red */
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -346,6 +359,17 @@ body.operators-open .bg-vignette{background:radial-gradient(ellipse at 50% 30%,t
   #joystick{bottom:88px}
 }
 
+/* ---------- v1.3 public launch: share / online count / quick match ---------- */
+.online-pill{display:inline-block;margin:14px auto 4px;padding:7px 16px;border:1px solid rgba(94,224,122,.55);color:#5ee07a;font-weight:800;letter-spacing:2px;font-size:13px;background:rgba(10,26,14,.75);border-radius:999px}
+.hero .online-pill{display:block;width:max-content}
+.share-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:14px 0 6px}
+.share-btn{font-size:13px;letter-spacing:1.5px;padding:11px 18px}
+.share-btn.wa{border-color:#25d366;color:#25d366}
+.share-btn.wa:hover{background:rgba(37,211,102,.14);color:#5ee07a}
+.mp-share{justify-content:flex-start;margin:0 0 16px}
+.quick-match{font-size:19px;padding:16px 42px;letter-spacing:2px}
+.rematch-status{color:#ffd23f;font-weight:800;letter-spacing:1.5px;margin:10px 0}
+
 </style>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23000'/%3E%3Cpath d='M15 15 L50 85 L85 15 L65 15 L50 50 L35 15 Z' fill='%23e10600'/%3E%3C/svg%3E">
 </head>
@@ -398,6 +422,12 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         <p class="tagline">ENTER THE BATTLE. BECOME THE LEGEND.</p>
         <button id="playNowBtn" class="play-now">▶ PLAY NOW</button>
         <p class="hero-sub" id="playNowSub">Battle Royale · 8 fighters · last one standing</p>
+        <div class="online-pill hidden">● <span class="online-count">0 PLAYERS ONLINE NOW</span></div>
+        <div class="share-row">
+          <button class="btn-ghost share-btn" data-share="copy">🔗 COPY GAME LINK</button>
+          <button class="btn-ghost share-btn wa" data-share="whatsapp">💬 WHATSAPP SHARE</button>
+          <button class="btn-ghost share-btn" data-share="native">📤 SHARE</button>
+        </div>
       </div>
 
       <div class="stats-strip" id="statsStrip"></div>
@@ -410,7 +440,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         <div class="map-art"><canvas id="mapPreview" width="640" height="220"></canvas></div>
         <div class="map-info">
           <h3>VOID CITY — SECTOR 7</h3>
-          <p>Ruined city blocks, crates and watchtowers. One map in v1.2, built for every mode.
+          <p>Ruined city blocks, crates and watchtowers. One map, built for every mode.
              Advanced maps arrive in v2.0.</p>
           <div class="map-tags"><span>100 × 100</span><span>URBAN</span><span>ALL MODES</span></div>
         </div>
@@ -491,11 +521,20 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     <!-- Online multiplayer -->
     <section id="panel-multiplayer" class="panel">
       <h2 class="section-title">ONLINE — SQUAD ROOMS</h2>
-      <p class="panel-sub">Create a room and share the code, or join a friend's room. 2–8 players.
-         Everyone spawns into the same arena; hits are validated by the server.</p>
+      <p class="panel-sub">Tap QUICK MATCH to jump into a public room instantly, create your own room and
+         send friends an invite link, or join with a code. 2–8 players; hits are validated by the server.</p>
+      <div class="online-pill hidden">● <span class="online-count">0 PLAYERS ONLINE NOW</span></div>
+      <div class="share-row mp-share">
+          <button class="btn-ghost share-btn" data-share="copy">🔗 COPY GAME LINK</button>
+          <button class="btn-ghost share-btn wa" data-share="whatsapp">💬 WHATSAPP SHARE</button>
+          <button class="btn-ghost share-btn" data-share="native">📤 SHARE</button>
+        </div>
       <div class="mp-box">
         <div class="mp-row">
-          <button id="mpCreateBtn" class="btn-primary">CREATE ROOM</button>
+          <button id="mpQuickBtn" class="btn-primary quick-match">⚡ QUICK MATCH</button>
+        </div>
+        <div class="mp-row">
+          <button id="mpCreateBtn" class="btn-ghost">CREATE ROOM</button>
           <span class="mp-or">OR</span>
           <input id="mpCodeInput" maxlength="6" placeholder="ROOM CODE" autocomplete="off">
           <button id="mpJoinBtn" class="btn-ghost">JOIN ROOM</button>
@@ -503,7 +542,12 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         <div id="mpStatus" class="mp-status">Not connected. Single-player modes work without a server.</div>
         <div id="mpRoom" class="mp-room hidden">
           <div class="mp-code-line">ROOM CODE <strong id="mpRoomCode">------</strong>
-            <button id="mpCopyBtn" class="btn-mini">COPY</button></div>
+            <button id="mpCopyBtn" class="btn-mini">COPY CODE</button></div>
+          <div class="share-row">
+            <button id="mpInviteCopyBtn" class="btn-ghost share-btn">🔗 COPY INVITE LINK</button>
+            <button id="mpInviteWaBtn" class="btn-ghost share-btn wa">💬 WHATSAPP INVITE</button>
+          </div>
+          <div id="mpRematchStatus" class="mp-status hidden"></div>
           <ul id="mpPlayers" class="mp-players"></ul>
           <div class="mp-row">
             <button id="mpStartBtn" class="btn-primary">START MATCH</button>
@@ -556,7 +600,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     </section>
   </main>
 
-  <footer>VOID STRIKES 1 · v1.2 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+  <footer>VOID STRIKES 1 · v1.3 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
 </div>
 
 <!-- ===== Game ===== -->
@@ -625,6 +669,8 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     <h2 id="endTitle">VICTORY</h2>
     <p id="endSubtitle"></p>
     <div id="endStats" class="end-stats"></div>
+    <button id="rematchBtn" class="btn-primary big hidden">⚔ REMATCH</button>
+    <div id="rematchStatus" class="rematch-status hidden"></div>
     <button id="againBtn" class="btn-primary big">PLAY AGAIN</button>
     <button id="lobbyBtn" class="btn-ghost big">BACK TO LOBBY</button>
   </div>
@@ -2153,6 +2199,12 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
        ['TIME', mins + 's'], ['XP EARNED', '+' + (result.kills * 25 + (won ? 100 : 30))],
        ['COINS 🪙', '+' + coins]]
       .map(function (s) { return '<div class="stat-box"><b>' + s[1] + '</b><span>' + s[0] + '</span></div>'; }).join('');
+    var isMp = S.mode === 'multiplayer';
+    $('rematchBtn').classList.toggle('hidden', !isMp);
+    $('againBtn').classList.toggle('hidden', isMp);
+    $('rematchStatus').classList.add('hidden');
+    $('rematchBtn').disabled = false;
+    $('rematchBtn').textContent = '⚔ REMATCH';
     $('endScreen').classList.remove('hidden');
     if (callbacks.onEnd) callbacks.onEnd(result);
   }
@@ -2659,6 +2711,14 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     $('againBtn').addEventListener('click', function () {
       if (callbacks.onRestart) callbacks.onRestart();
     });
+    $('rematchBtn').addEventListener('click', function () {
+      $('rematchBtn').disabled = true;
+      $('rematchBtn').textContent = 'REMATCH VOTED ✓';
+      var st = $('rematchStatus');
+      st.textContent = 'Waiting for the whole squad to vote REMATCH…';
+      st.classList.remove('hidden');
+      if (callbacks.onRematch) callbacks.onRematch();
+    });
     $('lobbyBtn').addEventListener('click', quit);
   }
   function look(dx, dy) {
@@ -2768,7 +2828,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 </script>
 <script>
 /* VOID STRIKES 1 — lobby, profile, character selection/customization,
-   settings, multiplayer client (v1.2) */
+   settings, multiplayer client (v1.3 public launch) */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -3097,15 +3157,74 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         $('gameWrap').classList.add('hidden');
         $('lobby').classList.remove('hidden');
         bgRunning = true; animateBg(); showPanel('multiplayer');
-        mpStatus('Match finished. Press START MATCH to play again with your squad.', 'ok');
+        mpStatus('Back in the room. Press START MATCH, or vote REMATCH on the end screen next time.', 'ok');
       } else startMatch(currentMode);
     },
+    onRematch: function () { mpSend({ type: 'rematch' }); },
     onQuit: function () {
       $('gameWrap').classList.add('hidden');
       $('lobby').classList.remove('hidden');
       bgRunning = true; animateBg(); renderProfile();
     }
   });
+
+
+  /* ---------- v1.3 public share / invite / online count ---------- */
+  var GAME_URL = (location.protocol === 'http:' || location.protocol === 'https:')
+    ? location.origin + '/' : 'https://void-strikes-1.onrender.com/';
+  var SHARE_TEXT = '🔥 VOID STRIKES 1 — free 3D shooter in your browser! Battle Royale, online rooms, 8 operators. ENTER THE BATTLE. BECOME THE LEGEND. Play: ' + GAME_URL;
+  function copyText(text, btn, doneLabel) {
+    function done() {
+      if (!btn) return;
+      var old = btn.textContent; btn.textContent = doneLabel || 'COPIED ✓';
+      setTimeout(function () { btn.textContent = old; }, 1800);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(); });
+    } else fallbackCopy();
+    function fallbackCopy() {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(ta); done();
+    }
+  }
+  function whatsappShare(text) {
+    window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-share]'), function (btn) {
+    btn.addEventListener('click', function () {
+      window.VSAudio.unlock(); window.VSAudio.click();
+      var kind = btn.getAttribute('data-share');
+      if (kind === 'copy') copyText(GAME_URL, btn, 'LINK COPIED ✓');
+      else if (kind === 'whatsapp') whatsappShare(SHARE_TEXT);
+      else if (navigator.share) {
+        navigator.share({ title: 'VOID STRIKES 1', text: SHARE_TEXT, url: GAME_URL }).catch(function () {});
+      } else copyText(SHARE_TEXT, btn, 'COPIED — PASTE ANYWHERE ✓');
+    });
+  });
+  function inviteLink() { return mp.code ? GAME_URL + '?room=' + mp.code : GAME_URL; }
+  $('mpInviteCopyBtn').addEventListener('click', function () {
+    if (mp.code) copyText(inviteLink(), this, 'INVITE LINK COPIED ✓');
+  });
+  $('mpInviteWaBtn').addEventListener('click', function () {
+    if (!mp.code) return;
+    whatsappShare('⚔ Join my VOID STRIKES 1 room ' + mp.code + '! Tap to join instantly: ' + inviteLink());
+  });
+  function pollOnlineCount() {
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+    fetch('/health').then(function (r) { return r.json(); }).then(function (h) {
+      var label = h.players + (h.players === 1 ? ' PLAYER' : ' PLAYERS') + ' ONLINE NOW' +
+        (h.rooms ? ' · ' + h.rooms + (h.rooms === 1 ? ' ROOM' : ' ROOMS') : '');
+      Array.prototype.forEach.call(document.querySelectorAll('.online-count'), function (el) {
+        el.textContent = label;
+        el.parentElement.classList.remove('hidden');
+      });
+    }).catch(function () { /* count is a bonus; never break the lobby */ });
+  }
+  pollOnlineCount();
+  setInterval(pollOnlineCount, 15000);
 
   /* ---------- multiplayer client ---------- */
   var mp = { ws: null, code: null, myId: null, players: new Map() };
@@ -3166,8 +3285,13 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
           $('mpRoomCode').textContent = msg.code;
           $('mpRoom').classList.remove('hidden');
           renderMpPlayers();
-          mpStatus((msg.type === 'created' ? 'Room created! Share code ' + msg.code + ' with friends.' :
-            'Joined room ' + msg.code + '.') + ' Press START MATCH when your squad is ready.', 'ok');
+          mpStatus((msg.quick
+              ? (msg.type === 'created' ? '⚡ Quick Match: new public room ' + msg.code + ' created — send the invite link so players can join!'
+                                        : '⚡ Quick Match: joined public room ' + msg.code + '!')
+              : (msg.type === 'created' ? 'Room created! Send friends the INVITE LINK below (or code ' + msg.code + ').'
+                                        : 'Joined room ' + msg.code + '.')) +
+            ' Press START MATCH when your squad is ready.', 'ok');
+          $('mpRematchStatus').classList.add('hidden');
           chatLine('VOID', 'Welcome to room ' + msg.code);
           break;
         case 'player_joined':
@@ -3199,8 +3323,24 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
           window.VSGame.remoteRespawn(msg.playerId, msg.x, msg.y, msg.z, msg.hp, mp.myId);
           break;
         case 'match_started':
+          if (Array.isArray(msg.players))
+            mp.players = new Map(msg.players.map(function (p) { return [p.id, p]; }));
+          renderMpPlayers();
+          $('mpRematchStatus').classList.add('hidden');
+          if (msg.rematch) chatLine('VOID', '⚔ REMATCH! Scores reset — first to 10 kills again.');
           startMatch('multiplayer');
           break;
+        case 'match_over':
+          chatLine('VOID', '🏆 ' + nameOf(msg.winnerId) + ' wins the match! Vote REMATCH on the end screen.');
+          break;
+        case 'rematch_status': {
+          var txt = '⚔ REMATCH votes: ' + msg.votes + '/' + msg.total +
+            (msg.names && msg.names.length ? ' (' + msg.names.join(', ') + ')' : '') +
+            ' — starts when everyone votes.';
+          var rs = $('rematchStatus'); rs.textContent = txt; rs.classList.remove('hidden');
+          var ms = $('mpRematchStatus'); ms.textContent = txt; ms.classList.remove('hidden');
+          break;
+        }
         case 'chat':
           chatLine(msg.from, msg.text);
           break;
@@ -3210,6 +3350,11 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
       }
     };
   }
+  $('mpQuickBtn').addEventListener('click', function () {
+    window.VSAudio.unlock(); window.VSAudio.click();
+    mpStatus('⚡ Finding a public room…');
+    connectMp({ type: 'quick_join', name: profile.name, character: profile.character, custom: customFor(profile.character) });
+  });
   $('mpCreateBtn').addEventListener('click', function () {
     window.VSAudio.unlock();
     connectMp({ type: 'create', name: profile.name, character: profile.character, custom: customFor(profile.character) });
@@ -3750,6 +3895,24 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
   }, { once: true });
   window.VSAudio.setSettings(settings);
   renderCards(); renderProfile(); bindSettings(); drawMapPreview(); animateBg();
+
+  /* Invite link: ?room=CODE opens ONLINE, prefills and auto-joins. */
+  (function () {
+    var code = null;
+    try { code = new URLSearchParams(location.search).get('room'); } catch (e) {}
+    if (!code) return;
+    code = code.trim().toUpperCase().slice(0, 6);
+    if (!code) return;
+    $('mpCodeInput').value = code;
+    showPanel('multiplayer');
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      mpStatus('Invite link detected — joining room ' + code + ' as ' + profile.name + '…');
+      connectMp({ type: 'join', code: code, name: profile.name, character: profile.character, custom: customFor(profile.character) });
+    } else {
+      mpStatus('Invite for room ' + code + ': online rooms need the live game at ' + GAME_URL + '?room=' + code, 'err');
+    }
+  })();
 
   var steps = ['DEPLOYING TO THE VOID…', 'LOADING OPERATORS…', 'ARMING WEAPONS…', 'BUILDING VOID CITY…', 'READY, LEGEND.'];
   var step = 0;

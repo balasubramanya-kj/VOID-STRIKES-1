@@ -1,7 +1,7 @@
 VOID STRIKES 1 - ONE ZIP, ONE COMMAND
 ======================================
-Everything (latest v1.2.2: lobby, 5 modes, 8 operators, customization,
-abilities, online rooms) is inside this ONE zip. Ignore/delete all older
+Everything (latest v1.3.0: lobby, 5 modes, 8 operators, customization,
+abilities, online rooms, quick match, invite links, rematch) is inside this ONE zip. Ignore/delete all older
 VOID_STRIKES zip files.
 
 EASIEST (Windows): extract this zip, open the VOID-STRIKES-1 folder,
