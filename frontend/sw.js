@@ -1,17 +1,17 @@
-/* VOID STRIKES 1 service worker — v1.4.0
+/* VOID STRIKES 1 service worker — v1.4.1
    App-shell cache for installable/offline play.
-   Network-first for pages, never caches /health or /ws,
-   cache-first for versioned static assets. */
-var CACHE = 'void-strikes-v1.4.0';
+   Resilient install: each shell file cached individually so one
+   failure can never block SW activation / Chrome install prompt. */
+var CACHE = 'void-strikes-v1.4.1';
 var SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/css/style.css?v=1.4.0',
-  '/js/audio.js?v=1.4.0',
-  '/js/characters.js?v=1.4.0',
-  '/js/game.js?v=1.4.0',
-  '/js/app.js?v=1.4.0',
+  '/css/style.css?v=1.4.1',
+  '/js/audio.js?v=1.4.1',
+  '/js/characters.js?v=1.4.1',
+  '/js/game.js?v=1.4.1',
+  '/js/app.js?v=1.4.1',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
@@ -21,9 +21,12 @@ var SHELL = [
 
 self.addEventListener('install', function (event) {
   event.waitUntil(
-    caches.open(CACHE)
-      .then(function (cache) { return cache.addAll(SHELL); })
-      .then(function () { return self.skipWaiting(); })
+    caches.open(CACHE).then(function (cache) {
+      return Promise.all(SHELL.map(function (url) {
+        return cache.add(url).catch(function () { /* one miss never kills install */ });
+      }));
+    }).then(function () { return self.skipWaiting(); })
+      .catch(function () { return self.skipWaiting(); })
   );
 });
 

@@ -26,7 +26,18 @@
 <meta name="twitter:title" content="VOID STRIKES 1 — Enter The Battle. Become The Legend.">
 <meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 8 operators. Play instantly — no download.">
 <meta name="twitter:image" content="https://void-strikes-1.onrender.com/og.png">
-<link rel="stylesheet" href="css/style.css?v=1.4.0">
+<link rel="stylesheet" href="css/style.css?v=1.4.1">
+<script>
+/* Register the service worker IMMEDIATELY (not on window load) so Chrome
+   Android sees an active worker with a fetch handler as early as possible
+   and can offer the install prompt. */
+if ('serviceWorker' in navigator &&
+    (location.protocol === 'https:' || location.hostname === 'localhost' ||
+     location.hostname === '127.0.0.1')) {
+  navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
+    .catch(function () { /* install is a bonus; never break the game */ });
+}
+</script>
 </head>
 <body>
 
@@ -258,7 +269,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     </section>
   </main>
 
-  <footer>VOID STRIKES 1 · v1.4 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+  <footer>VOID STRIKES 1 · v1.4.1 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
 </div>
 
 <!-- ===== Install instructions (iOS / no install prompt) ===== -->
@@ -345,10 +356,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
-<script src="js/audio.js?v=1.4.0"></script>
-<script src="js/characters.js?v=1.4.0"></script>
-<script src="js/game.js?v=1.4.0"></script>
-<script src="js/app.js?v=1.4.0"></script>
+<script src="js/audio.js?v=1.4.1"></script>
+<script src="js/characters.js?v=1.4.1"></script>
+<script src="js/game.js?v=1.4.1"></script>
+<script src="js/app.js?v=1.4.1"></script>
 <!-- Optional GLB preview hook: if models/<operator-id>.glb exists on the
      server it is loaded for the selection preview; otherwise the original
      procedural model is used. Failure here never breaks the game. -->

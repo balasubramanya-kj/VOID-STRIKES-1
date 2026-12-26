@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES 1 — multiplayer + static file server (v1.4)
+VOID STRIKES 1 — multiplayer + static file server (v1.4.1)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -354,12 +354,17 @@ async def handler(ws):
                 rooms.pop(room.code, None)
 
 
-def http_response(status, body, content_type):
+def http_response(status, body, content_type, extra_headers=None):
     if isinstance(body, str):
         body = body.encode()
-    headers = Headers([("Content-Type", content_type),
-                       ("Content-Length", str(len(body))),
-                       ("Cache-Control", "no-cache")])
+    hdrs = [("Content-Type", content_type),
+            ("Content-Length", str(len(body))),
+            ("Cache-Control", "no-cache")]
+    if extra_headers:
+        overridden = {k.lower() for k, _ in extra_headers}
+        hdrs = [(k, v) for k, v in hdrs if k.lower() not in overridden]
+        hdrs.extend(extra_headers)
+    headers = Headers(hdrs)
     try:
         return Response(status, "OK" if status == 200 else "Error", headers, body)
     except TypeError:  # older websockets signature
@@ -393,7 +398,7 @@ def process_request(connection, request):
         return http_response(200, base64.b64decode(OG_PNG_B64), "image/png")
     if path == "/health":
         body = json.dumps({"status": "ok", "game": "VOID STRIKES 1",
-                           "version": "1.4.0", "rooms": len(rooms),
+                           "version": "1.4.1", "rooms": len(rooms),
                            "players": player_count(), "peakPlayers": peak_players})
         return http_response(200, body, "application/json")
     if path.startswith("/models/") and path.endswith((".glb", ".gltf")):
@@ -409,9 +414,21 @@ def process_request(connection, request):
     if not target.is_file():
         return http_response(404, "Not found", "text/plain")
     ctype = {".webmanifest": "application/manifest+json",
-             ".js": "text/javascript"}.get(target.suffix) or \
+             ".js": "text/javascript",
+             ".css": "text/css",
+             ".html": "text/html; charset=utf-8",
+             ".png": "image/png",
+             ".ico": "image/x-icon",
+             ".json": "application/json"}.get(target.suffix) or \
         mimetypes.guess_type(str(target))[0] or "application/octet-stream"
-    return http_response(200, target.read_bytes(), ctype)
+    extra = None
+    if path == "/sw.js":
+        # Allow the worker to control the whole origin; never serve stale.
+        extra = [("Service-Worker-Allowed", "/"),
+                 ("Cache-Control", "no-cache, no-store, must-revalidate")]
+    elif path in ("/", "/index.html", "/manifest.webmanifest"):
+        extra = [("Cache-Control", "no-cache, no-store, must-revalidate")]
+    return http_response(200, target.read_bytes(), ctype, extra)
 
 
 async def main():

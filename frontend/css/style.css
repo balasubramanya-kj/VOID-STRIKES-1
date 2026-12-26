@@ -361,3 +361,19 @@ body.operators-open .bg-vignette{background:radial-gradient(ellipse at 50% 30%,t
 .install-steps{text-align:left;line-height:1.75;color:#d8d8de;font-size:15px;margin-bottom:20px}
 .install-steps b{color:#fff}
 .install-steps a{color:#ff5a4d;font-weight:800}
+
+/* v1.4.1 install help: in-app browser banner + open-in-chrome button */
+.inapp-banner{position:fixed;left:10px;right:10px;bottom:10px;z-index:130;display:flex;gap:10px;align-items:center;background:#16161c;border:1px solid var(--red);color:#eee;padding:12px 14px;font-size:14px;line-height:1.45;box-shadow:0 10px 34px rgba(0,0,0,.65)}
+.inapp-banner span{flex:1}
+.inapp-open{background:var(--red);color:#fff!important;font-weight:900;text-decoration:none;padding:10px 12px;white-space:nowrap;letter-spacing:.5px}
+.inapp-close{background:none;border:0;color:#aaa;font-size:16px;cursor:pointer;padding:4px}
+.install-open-chrome{display:inline-block;background:var(--red);color:#fff!important;font-weight:900;text-decoration:none;padding:12px 18px;letter-spacing:.5px}
+
+/* v1.4.1 landscape rotate hint (installed app, portrait) */
+.rotate-hint{position:fixed;inset:0;z-index:140;background:radial-gradient(circle at 50% 38%,#3d0503,#050505 68%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:28px;color:#eee}
+.rotate-hint.hidden{display:none}
+.rotate-hint h2{font-style:italic;letter-spacing:3px;margin:0;color:#fff}
+.rotate-hint p{margin:0;color:#c9c9d1;line-height:1.6}
+.rotate-phone{font-size:52px;animation:vsRotate 1.6s ease-in-out infinite}
+@keyframes vsRotate{0%,100%{transform:rotate(0deg)}50%{transform:rotate(90deg)}}
+.rotate-dismiss{background:none;border:1px solid #555;color:#bbb;padding:10px 16px;cursor:pointer;font-family:inherit}

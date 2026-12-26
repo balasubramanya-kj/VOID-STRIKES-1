@@ -279,6 +279,9 @@
   var currentMode = 'br';
   var matchCharacterId = profile.character;
   function startMatch(mode) {
+    rotateHintDismissed = false;
+    if (typeof lockLandscape === 'function') lockLandscape();
+    if (typeof updateRotateHint === 'function') updateRotateHint();
     currentMode = mode;
     matchCharacterId = profile.character;
     window.VSAudio.unlock(); window.VSAudio.startMusic(); window.VSAudio.setSettings(settings);
@@ -397,12 +400,76 @@
   pollOnlineCount();
   setInterval(pollOnlineCount, 15000);
 
-  /* ---------- v1.4 PWA: install button + service worker ---------- */
+  /* ---------- v1.4.1 PWA: install button + service worker ---------- */
   var deferredInstallPrompt = null;
+  var CHROME_INTENT = 'intent://void-strikes-1.onrender.com/#Intent;scheme=https;package=com.android.chrome;end';
+  function uaInfo() {
+    var ua = navigator.userAgent || '';
+    return {
+      ua: ua,
+      android: /Android/i.test(ua),
+      ios: /iPad|iPhone|iPod/.test(ua) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
+      samsung: /SamsungBrowser/i.test(ua),
+      // In-app webviews (WhatsApp / Instagram / Facebook / generic Android WebView)
+      // can NEVER install a PWA — the user must open the game in Chrome.
+      inApp: /Instagram|FBAN|FBAV|FB_IAB|WhatsApp|Line\/|MicroMessenger|; wv\)/i.test(ua)
+    };
+  }
   function isInstalledApp() {
     return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      (window.matchMedia && window.matchMedia('(display-mode: fullscreen)').matches) ||
+      (window.matchMedia && window.matchMedia('(display-mode: minimal-ui)').matches) ||
       window.navigator.standalone === true;
   }
+  /* Free Fire-style landscape: in the installed app, lock to landscape on the
+     first tap and at match start (Android Chrome installed PWAs support
+     screen.orientation.lock; errors are swallowed everywhere else). */
+  var landscapeLocked = false;
+  var rotateHintDismissed = false;
+  function lockLandscape() {
+    if (landscapeLocked) return;
+    if (!isInstalledApp() && !document.fullscreenElement) return;
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        var p = screen.orientation.lock('landscape');
+        if (p && p.then) p.then(function () { landscapeLocked = true; updateRotateHint(); })
+          .catch(function () { /* portrait hint covers this case */ });
+      }
+    } catch (e) { /* unsupported — rotate hint covers it */ }
+  }
+  function isPortrait() { return window.innerHeight > window.innerWidth; }
+  function updateRotateHint() {
+    var hint = document.getElementById('rotateHint');
+    if (!hint) return;
+    var show = isInstalledApp() && isPortrait() && !rotateHintDismissed;
+    hint.classList.toggle('hidden', !show);
+  }
+  (function buildRotateHint() {
+    var hint = document.createElement('div');
+    hint.id = 'rotateHint';
+    hint.className = 'rotate-hint hidden';
+    hint.innerHTML = '<img src="/icons/icon-192.png" alt="VOID STRIKES 1" width="96" height="96">' +
+      '<div class="rotate-phone">📱</div>' +
+      '<h2>ROTATE YOUR PHONE</h2>' +
+      '<p>VOID STRIKES 1 plays in <b>landscape</b>, like a real battle game.</p>' +
+      '<button type="button" class="rotate-dismiss">Continue in portrait</button>';
+    document.body.appendChild(hint);
+    hint.querySelector('.rotate-dismiss').addEventListener('click', function () {
+      rotateHintDismissed = true; updateRotateHint();
+    });
+    window.addEventListener('resize', updateRotateHint);
+    window.addEventListener('orientationchange', function () {
+      rotateHintDismissed = false;
+      setTimeout(updateRotateHint, 60);
+    });
+    document.addEventListener('pointerdown', lockLandscape);
+    /* Installed app opens landscape directly via manifest orientation;
+       also attempt the lock immediately on load (may need a gesture on
+       some devices — failure is caught, rotate hint is the fallback). */
+    lockLandscape();
+    updateRotateHint();
+  })();
   function refreshInstallButtons() {
     var hide = isInstalledApp();
     Array.prototype.forEach.call(document.querySelectorAll('.install-btn'), function (btn) {
@@ -414,24 +481,44 @@
     $('installModal').classList.remove('hidden');
   }
   function installInstructions() {
-    var ua = navigator.userAgent || '';
-    var isIOS = /iPad|iPhone|iPod/.test(ua) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var info = uaInfo();
     if (location.protocol !== 'http:' && location.protocol !== 'https:') {
       return 'You are playing the one-file version. To install the app, open the live game on your phone:<br><br>' +
         '<a href="https://void-strikes-1.onrender.com/" target="_blank" rel="noopener">void-strikes-1.onrender.com</a><br><br>' +
         'Then tap <b>📱 INSTALL VOID STRIKES APP</b> there.';
     }
-    if (isIOS) {
+    if (info.ios) {
       return 'On iPhone / iPad (Safari):<br>' +
         '1. Tap the <b>Share</b> button ⬆️ at the bottom of Safari.<br>' +
         '2. Scroll down and tap <b>Add to Home Screen</b>.<br>' +
         '3. Tap <b>Add</b> — VOID STRIKES 1 appears on your home screen like a real app.';
     }
-    return 'On Android (Chrome):<br>' +
-      '1. Tap the <b>⋮ menu</b> at the top-right of Chrome.<br>' +
-      '2. Tap <b>Install app</b> (or <b>Add to Home screen</b>).<br>' +
-      '3. Tap <b>Install</b> — VOID STRIKES 1 appears on your home screen like a real app.<br><br>' +
+    if (info.android && info.inApp) {
+      return '⚠️ You opened the game <b>inside another app</b> (WhatsApp / Instagram / Facebook). ' +
+        'Apps opened this way <b>cannot be installed</b>.<br><br>' +
+        'Tap below to open VOID STRIKES 1 in <b>Chrome</b>, then tap <b>📱 INSTALL VOID STRIKES APP</b>:' +
+        '<br><br><a class="install-open-chrome" href="' + CHROME_INTENT + '">🌐 OPEN IN CHROME</a>' +
+        '<br><br>Or copy this link and paste it in Chrome:<br><b>void-strikes-1.onrender.com</b>';
+    }
+    if (info.android && info.samsung) {
+      return 'On Android (Samsung Internet):<br>' +
+        '1. Tap the <b>☰ menu</b> at the bottom of Samsung Internet.<br>' +
+        '2. Tap <b>Add page to</b> → <b>Home screen</b>.<br>' +
+        '3. Tap <b>Add</b> — VOID STRIKES 1 appears on your home screen like a real app.<br><br>' +
+        'Tip: in <b>Chrome</b> you get a one-tap install:<br><br>' +
+        '<a class="install-open-chrome" href="' + CHROME_INTENT + '">🌐 OPEN IN CHROME</a>';
+    }
+    if (info.android) {
+      return 'On Android (Chrome):<br>' +
+        '1. Tap the <b>⋮ menu</b> at the top-right of Chrome.<br>' +
+        '2. Tap <b>Install app</b> (on some phones it says <b>Add to Home screen</b>).<br>' +
+        '3. Tap <b>Install</b> — VOID STRIKES 1 appears on your home screen like a real app.<br><br>' +
+        'No <b>Install app</b> option? Wait a few seconds on this page, reload once, ' +
+        'then check the ⋮ menu again. Make sure you opened the link in <b>Chrome</b>, ' +
+        'not inside WhatsApp / Instagram.';
+    }
+    return 'On Android (Chrome): tap the <b>⋮ menu</b> → <b>Install app</b> → <b>Install</b>.<br><br>' +
+      'On iPhone (Safari): <b>Share</b> ⬆️ → <b>Add to Home Screen</b>.<br><br>' +
       'On PC Chrome/Edge: click the <b>install icon</b> in the address bar.';
   }
   window.addEventListener('beforeinstallprompt', function (e) {
@@ -442,6 +529,8 @@
   window.addEventListener('appinstalled', function () {
     deferredInstallPrompt = null;
     refreshInstallButtons();
+    var banner = document.getElementById('inAppBanner');
+    if (banner) banner.remove();
   });
   Array.prototype.forEach.call(document.querySelectorAll('.install-btn'), function (btn) {
     btn.addEventListener('click', function () {
@@ -462,14 +551,33 @@
     if (e.target === this) this.classList.add('hidden');
   });
   refreshInstallButtons();
+  /* In-app browser warning banner (Android WhatsApp/Instagram/Facebook webviews
+     cannot install — point the user at Chrome). */
+  (function () {
+    var info = uaInfo();
+    if (!info.android || !info.inApp || isInstalledApp()) return;
+    if (location.protocol !== 'https:' && location.protocol !== 'http:') return;
+    try { if (sessionStorage.getItem('vsInAppBannerDismissed')) return; } catch (e) {}
+    var banner = document.createElement('div');
+    banner.id = 'inAppBanner';
+    banner.className = 'inapp-banner';
+    banner.innerHTML = '<span>📱 To <b>install the app</b>, open VOID STRIKES 1 in Chrome — ' +
+      'this in-app browser cannot install apps.</span>' +
+      '<a class="inapp-open" href="' + CHROME_INTENT + '">OPEN IN CHROME</a>' +
+      '<button type="button" class="inapp-close" aria-label="Dismiss">✕</button>';
+    document.body.appendChild(banner);
+    banner.querySelector('.inapp-close').addEventListener('click', function () {
+      banner.remove();
+      try { sessionStorage.setItem('vsInAppBannerDismissed', '1'); } catch (e) {}
+    });
+  })();
+  /* Fallback registration (the head script registers immediately; this is a
+     no-op duplicate that returns the same registration). */
   if ('serviceWorker' in navigator &&
       (location.protocol === 'https:' || location.hostname === 'localhost' ||
        location.hostname === '127.0.0.1')) {
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('/sw.js').catch(function () {
-        /* install is a bonus; never break the game */
-      });
-    });
+    navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .catch(function () { /* install is a bonus; never break the game */ });
   }
 
   /* ---------- multiplayer client ---------- */
@@ -1141,6 +1249,16 @@
   }, { once: true });
   window.VSAudio.setSettings(settings);
   renderCards(); renderProfile(); bindSettings(); drawMapPreview(); animateBg();
+
+  /* App shortcuts: ?go=modes|multiplayer|characters opens that panel. */
+  (function () {
+    var go = null;
+    try { go = new URLSearchParams(location.search).get('go'); } catch (e) {}
+    if (go && ['modes', 'multiplayer', 'characters', 'weapons', 'settings'].indexOf(go) !== -1) {
+      showPanel(go);
+      try { history.replaceState(null, '', location.pathname); } catch (e) {}
+    }
+  })();
 
   /* Invite link: ?room=CODE opens ONLINE, prefills and auto-joins. */
   (function () {
