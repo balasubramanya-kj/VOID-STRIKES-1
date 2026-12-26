@@ -1,7 +1,8 @@
 VOID STRIKES 1 - ONE ZIP, ONE COMMAND
 ======================================
-Everything (latest v1.3.0: lobby, 5 modes, 8 operators, customization,
-abilities, online rooms, quick match, invite links, rematch) is inside this ONE zip. Ignore/delete all older
+Everything (latest v1.4.0: lobby, 5 modes, 8 operators, customization,
+abilities, online rooms, quick match, invite links, rematch,
+installable phone app with VOID STRIKES 1 logo) is inside this ONE zip. Ignore/delete all older
 VOID_STRIKES zip files.
 
 EASIEST (Windows): extract this zip, open the VOID-STRIKES-1 folder,
@@ -14,3 +15,7 @@ Get-NetTCPConnection -LocalPort 8765 -State Listen -EA SilentlyContinue | % { St
 
 ONE FILE (no server): double-click VOID_STRIKES_1_ONE_FILE.html
 Single-player modes work. Online rooms need the .bat server above.
+
+INSTALL ON PHONE (app): open https://void-strikes-1.onrender.com on your
+phone, tap INSTALL VOID STRIKES APP (Android Chrome) — or on iPhone Safari
+tap Share -> Add to Home Screen. Full-screen app with the V logo.

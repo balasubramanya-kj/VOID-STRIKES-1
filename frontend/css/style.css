@@ -347,3 +347,17 @@ body.operators-open .bg-vignette{background:radial-gradient(ellipse at 50% 30%,t
 .mp-share{justify-content:flex-start;margin:0 0 16px}
 .quick-match{font-size:19px;padding:16px 42px;letter-spacing:2px}
 .rematch-status{color:#ffd23f;font-weight:800;letter-spacing:1.5px;margin:10px 0}
+
+/* ---------- v1.4 PWA install ---------- */
+.share-btn.install-btn{border-color:var(--red);color:#ff5a4d}
+.share-btn.install-btn:hover{background:rgba(225,6,0,.16);color:#fff}
+.settings-box .install-btn{width:100%;padding:15px;font-size:15px;border-color:var(--red);color:#ff5a4d}
+.install-note{color:#9a9aa3;font-size:13px;line-height:1.5;margin:2px 0 8px}
+.install-modal{position:fixed;inset:0;z-index:120;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.78);padding:18px}
+.install-modal.hidden{display:none}
+.install-card{background:#101014;border:1px solid var(--red);max-width:420px;width:100%;padding:28px 26px;text-align:center;box-shadow:0 0 44px rgba(225,6,0,.45)}
+.install-logo{border-radius:18px;margin-bottom:12px}
+.install-card h2{font-style:italic;letter-spacing:2px;margin:0 0 14px}
+.install-steps{text-align:left;line-height:1.75;color:#d8d8de;font-size:15px;margin-bottom:20px}
+.install-steps b{color:#fff}
+.install-steps a{color:#ff5a4d;font-weight:800}

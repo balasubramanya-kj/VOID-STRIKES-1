@@ -397,6 +397,81 @@
   pollOnlineCount();
   setInterval(pollOnlineCount, 15000);
 
+  /* ---------- v1.4 PWA: install button + service worker ---------- */
+  var deferredInstallPrompt = null;
+  function isInstalledApp() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true;
+  }
+  function refreshInstallButtons() {
+    var hide = isInstalledApp();
+    Array.prototype.forEach.call(document.querySelectorAll('.install-btn'), function (btn) {
+      btn.classList.toggle('hidden', hide);
+    });
+  }
+  function showInstallSteps(html) {
+    $('installSteps').innerHTML = html;
+    $('installModal').classList.remove('hidden');
+  }
+  function installInstructions() {
+    var ua = navigator.userAgent || '';
+    var isIOS = /iPad|iPhone|iPod/.test(ua) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') {
+      return 'You are playing the one-file version. To install the app, open the live game on your phone:<br><br>' +
+        '<a href="https://void-strikes-1.onrender.com/" target="_blank" rel="noopener">void-strikes-1.onrender.com</a><br><br>' +
+        'Then tap <b>📱 INSTALL VOID STRIKES APP</b> there.';
+    }
+    if (isIOS) {
+      return 'On iPhone / iPad (Safari):<br>' +
+        '1. Tap the <b>Share</b> button ⬆️ at the bottom of Safari.<br>' +
+        '2. Scroll down and tap <b>Add to Home Screen</b>.<br>' +
+        '3. Tap <b>Add</b> — VOID STRIKES 1 appears on your home screen like a real app.';
+    }
+    return 'On Android (Chrome):<br>' +
+      '1. Tap the <b>⋮ menu</b> at the top-right of Chrome.<br>' +
+      '2. Tap <b>Install app</b> (or <b>Add to Home screen</b>).<br>' +
+      '3. Tap <b>Install</b> — VOID STRIKES 1 appears on your home screen like a real app.<br><br>' +
+      'On PC Chrome/Edge: click the <b>install icon</b> in the address bar.';
+  }
+  window.addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    refreshInstallButtons();
+  });
+  window.addEventListener('appinstalled', function () {
+    deferredInstallPrompt = null;
+    refreshInstallButtons();
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.install-btn'), function (btn) {
+    btn.addEventListener('click', function () {
+      window.VSAudio.unlock(); window.VSAudio.click();
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        deferredInstallPrompt.userChoice.then(function () { deferredInstallPrompt = null; })
+          .catch(function () { deferredInstallPrompt = null; });
+      } else {
+        showInstallSteps(installInstructions());
+      }
+    });
+  });
+  $('installCloseBtn').addEventListener('click', function () {
+    $('installModal').classList.add('hidden');
+  });
+  $('installModal').addEventListener('click', function (e) {
+    if (e.target === this) this.classList.add('hidden');
+  });
+  refreshInstallButtons();
+  if ('serviceWorker' in navigator &&
+      (location.protocol === 'https:' || location.hostname === 'localhost' ||
+       location.hostname === '127.0.0.1')) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('/sw.js').catch(function () {
+        /* install is a bonus; never break the game */
+      });
+    });
+  }
+
   /* ---------- multiplayer client ---------- */
   var mp = { ws: null, code: null, myId: null, players: new Map() };
   function mpStatus(text, cls) {

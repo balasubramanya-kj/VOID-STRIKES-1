@@ -6,6 +6,14 @@
 <title>VOID STRIKES 1 — Enter The Battle. Become The Legend.</title>
 <meta name="description" content="VOID STRIKES 1 — free 3D shooter in your browser. Battle Royale, Team Deathmatch 4v4, Zombie Apocalypse, Solo Survival, Training Ground, 8 operators and online squad rooms. ENTER THE BATTLE. BECOME THE LEGEND.">
 <meta name="theme-color" content="#e10600">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="VOID STRIKES">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
 <meta name="keywords" content="VOID STRIKES 1, browser shooter, battle royale, multiplayer game, free online game">
 <link rel="canonical" href="https://void-strikes-1.onrender.com/">
 <meta property="og:type" content="website">
@@ -18,8 +26,7 @@
 <meta name="twitter:title" content="VOID STRIKES 1 — Enter The Battle. Become The Legend.">
 <meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 8 operators. Play instantly — no download.">
 <meta name="twitter:image" content="https://void-strikes-1.onrender.com/og.png">
-<link rel="stylesheet" href="css/style.css?v=1.3.0">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23000'/%3E%3Cpath d='M15 15 L50 85 L85 15 L65 15 L50 50 L35 15 Z' fill='%23e10600'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css?v=1.4.0">
 </head>
 <body>
 
@@ -75,6 +82,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
           <button class="btn-ghost share-btn" data-share="copy">🔗 COPY GAME LINK</button>
           <button class="btn-ghost share-btn wa" data-share="whatsapp">💬 WHATSAPP SHARE</button>
           <button class="btn-ghost share-btn" data-share="native">📤 SHARE</button>
+          <button class="btn-ghost share-btn install-btn" type="button">📱 INSTALL VOID STRIKES APP</button>
         </div>
       </div>
 
@@ -237,6 +245,8 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         </label>
         <label class="check"><input type="checkbox" id="setInvertY"> Invert Y axis</label>
         <label class="check"><input type="checkbox" id="setMute"> Mute all sound</label>
+        <button class="btn-ghost install-btn" type="button">📱 INSTALL VOID STRIKES APP</button>
+        <p class="install-note">Install on your phone home screen — full-screen app, same game, works offline for single-player modes.</p>
         <button id="resetStatsBtn" class="btn-ghost danger">RESET PROFILE &amp; STATS</button>
       </div>
       <div class="controls-help">
@@ -248,7 +258,17 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     </section>
   </main>
 
-  <footer>VOID STRIKES 1 · v1.3 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+  <footer>VOID STRIKES 1 · v1.4 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+</div>
+
+<!-- ===== Install instructions (iOS / no install prompt) ===== -->
+<div id="installModal" class="install-modal hidden" role="dialog" aria-modal="true" aria-labelledby="installTitle">
+  <div class="install-card">
+    <img class="install-logo" src="/icons/icon-192.png" alt="VOID STRIKES 1 logo" width="84" height="84">
+    <h2 id="installTitle">INSTALL VOID STRIKES 1</h2>
+    <div id="installSteps" class="install-steps"></div>
+    <button id="installCloseBtn" class="btn-primary big" type="button">GOT IT</button>
+  </div>
 </div>
 
 <!-- ===== Game ===== -->
@@ -325,10 +345,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
-<script src="js/audio.js?v=1.3.0"></script>
-<script src="js/characters.js?v=1.3.0"></script>
-<script src="js/game.js?v=1.3.0"></script>
-<script src="js/app.js?v=1.3.0"></script>
+<script src="js/audio.js?v=1.4.0"></script>
+<script src="js/characters.js?v=1.4.0"></script>
+<script src="js/game.js?v=1.4.0"></script>
+<script src="js/app.js?v=1.4.0"></script>
 <!-- Optional GLB preview hook: if models/<operator-id>.glb exists on the
      server it is loaded for the selection preview; otherwise the original
      procedural model is used. Failure here never breaks the game. -->

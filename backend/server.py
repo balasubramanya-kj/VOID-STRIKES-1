@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES 1 — multiplayer + static file server (v1.3)
+VOID STRIKES 1 — multiplayer + static file server (v1.4)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -371,6 +371,18 @@ def process_request(connection, request):
     path = request.path.split("?")[0]
     if path == "/ws":
         return None  # continue WebSocket handshake
+    if path.startswith("/icons/") or path == "/favicon.ico":
+        name = "favicon.ico" if path == "/favicon.ico" else Path(path).name
+        try:
+            from icons import ICONS_B64
+        except ImportError:
+            import sys
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from icons import ICONS_B64
+        if name not in ICONS_B64:
+            return http_response(404, "Not found", "text/plain")
+        ctype = "image/x-icon" if name.endswith(".ico") else "image/png"
+        return http_response(200, base64.b64decode(ICONS_B64[name]), ctype)
     if path == "/og.png":
         try:
             from og_image import OG_PNG_B64
@@ -381,7 +393,7 @@ def process_request(connection, request):
         return http_response(200, base64.b64decode(OG_PNG_B64), "image/png")
     if path == "/health":
         body = json.dumps({"status": "ok", "game": "VOID STRIKES 1",
-                           "version": "1.3.0", "rooms": len(rooms),
+                           "version": "1.4.0", "rooms": len(rooms),
                            "players": player_count(), "peakPlayers": peak_players})
         return http_response(200, body, "application/json")
     if path.startswith("/models/") and path.endswith((".glb", ".gltf")):
@@ -396,7 +408,9 @@ def process_request(connection, request):
         return http_response(404, "Not found", "text/plain")
     if not target.is_file():
         return http_response(404, "Not found", "text/plain")
-    ctype = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
+    ctype = {".webmanifest": "application/manifest+json",
+             ".js": "text/javascript"}.get(target.suffix) or \
+        mimetypes.guess_type(str(target))[0] or "application/octet-stream"
     return http_response(200, target.read_bytes(), ctype)
 
 

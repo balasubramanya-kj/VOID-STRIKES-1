@@ -180,7 +180,8 @@ server-validated damage, cooldown + range rejection, and chat.
 | 1.1 | 8-operator 3D character selection, customization, abilities, emotes |
 | 1.2 | Premium Operators screen redesign: showcase, collection cards, rarity/biography/mastery, signature weapons, smoother models |
 | 1.2.1 | Operators visual polish: framing (full body + platform), darker cinematic lighting (ACES, no cone wash), deeper outfit/weapon colours (BLAZE EMBER), serious faces, slimmer proportions (this release) |
-| 1.3 | Full multiplayer polish (matchmaking, rematch, leaderboards) |
-| 1.4 | Online Battle Royale (zone + loot sync) |
-| 1.5 | Mobile support polish |
+| 1.3 | Public launch: quick match, invite links, share buttons, players-online, rematch |
+| 1.4 | Installable PWA app: VOID STRIKES 1 logo/icons, manifest, service worker (offline single-player), install button (this release) |
+| 1.5 | Online Battle Royale (zone + loot sync) |
+| 1.6 | Mobile support polish |
 | 2.0 | Advanced maps + vehicles |
