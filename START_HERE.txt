@@ -1,6 +1,6 @@
 VOID STRIKES 1 - ONE ZIP, ONE COMMAND
 ======================================
-Everything (latest v1.5.0: lobby, 5 modes, 8 operators, customization,
+Everything (latest v1.6.0: lobby, 5 modes, 8 operators, customization,
 abilities, online rooms, quick match, invite links, rematch,
 gyro aim, slide/grenades/barrels/pickups, bot difficulty,
 installable phone app with VOID STRIKES 1 logo) is inside this ONE zip. Ignore/delete all older

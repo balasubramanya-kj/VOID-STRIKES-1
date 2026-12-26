@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES 1 — multiplayer + static file server (v1.5.0)
+VOID STRIKES 1 — multiplayer + static file server (v1.6.0)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
   - HTTP  GET /health      -> {"status":"ok", ...}
   - WS    /ws              -> rooms, position sync, server-validated hits
 
-Rooms hold 2-8 players. The server owns health, kills and score:
-clients only *claim* a hit (target id + weapon); the server checks the
-weapon cooldown, range (from server-known positions), room membership
-and that both players are alive before applying damage.
+Rooms hold 2-8 players. The server owns health, kills and score.
+v1.6 lag compensation: the server keeps a 1s ring buffer of every
+player's positions. A shot claim carries the camera-ray origin/direction
+plus the client's RTT; the server rewinds the target's hitbox to the
+shooter's view time (RTT/2 + 100ms interpolation, HARD CAPPED at 250ms),
+then validates the ray against head/torso/arm/leg capsules, obstacle
+line-of-sight (thin crates penetrate at 55% damage), range falloff and
+cooldown before applying server-computed damage.
 
 Run locally:  python backend/server.py   then open http://localhost:8765
 This project is completely separate from CHAOS X.
@@ -18,6 +22,8 @@ This project is completely separate from CHAOS X.
 import asyncio
 import base64
 import json
+import math
+from collections import deque
 import mimetypes
 import os
 import random
@@ -44,10 +50,128 @@ MAX_PLAYERS = 8
 
 # Server-side weapon table — the client cannot invent damage values.
 WEAPONS = {
-    "ar":     {"damage": 18, "cooldown": 0.11, "range": 90},
-    "smg":    {"damage": 11, "cooldown": 0.06, "range": 60},
-    "sniper": {"damage": 85, "cooldown": 1.05, "range": 160},
+    "ar":     {"damage": 18, "cooldown": 0.11, "range": 95,
+               "falloff_start": 25, "falloff_end": 72, "min_damage": 0.55},
+    "smg":    {"damage": 11, "cooldown": 0.06, "range": 65,
+               "falloff_start": 12, "falloff_end": 40, "min_damage": 0.45},
+    "sniper": {"damage": 85, "cooldown": 1.05, "range": 190,
+               "falloff_start": 120, "falloff_end": 190, "min_damage": 0.85},
 }
+REWIND_CAP_MS = 250.0
+INTERP_MS = 100.0
+HISTORY_SECONDS = 1.0
+OBSTACLES = [
+    (0, -14, 12, 8, 10, "building"), (-20, -20, 10, 10, 8, "building"),
+    (20, -22, 10, 8, 12, "building"), (-22, 14, 12, 8, 9, "building"),
+    (22, 16, 10, 10, 7, "building"), (0, 22, 14, 7, 11, "building"),
+    (-38, -2, 8, 12, 8, "building"), (38, 0, 8, 12, 9, "building"),
+    (0, 2, 7, 7, 6, "building"),
+    (-10, -34, 3, 3, 1.2, "crate"), (12, -8, 3, 3, 1.2, "crate"),
+    (-14, 28, 3, 3, 1.2, "crate"), (14, 34, 3, 3, 1.2, "crate"),
+    (-32, 30, 3, 3, 1.2, "crate"), (32, -34, 3, 3, 1.2, "crate"),
+    (-6, 12, 4, 2, 1.4, "crate"), (8, -28, 4, 2, 1.4, "crate"),
+    (-30, -34, 4, 2, 1.4, "crate"), (30, 30, 4, 2, 1.4, "crate"),
+    (-12, -4, 2, 6, 2.2, "wall"), (12, 8, 2, 6, 2.2, "wall"),
+]
+
+
+def damage_at_range(weapon, dist):
+    if dist <= weapon["falloff_start"]:
+        return weapon["damage"]
+    if dist >= weapon["falloff_end"]:
+        return weapon["damage"] * weapon["min_damage"]
+    t = (dist - weapon["falloff_start"]) / (weapon["falloff_end"] - weapon["falloff_start"])
+    return weapon["damage"] * (1 - (1 - weapon["min_damage"]) * t)
+
+
+def _clamp01(v):
+    return 0.0 if v < 0 else 1.0 if v > 1 else v
+
+
+def segment_segment(p1, q1, p2, q2):
+    d1 = [q1[i] - p1[i] for i in range(3)]
+    d2 = [q2[i] - p2[i] for i in range(3)]
+    r = [p1[i] - p2[i] for i in range(3)]
+    a = sum(v * v for v in d1)
+    e = sum(v * v for v in d2)
+    f = sum(d2[i] * r[i] for i in range(3))
+    if a <= 1e-9 and e <= 1e-9:
+        s = t = 0.0
+    elif a <= 1e-9:
+        s, t = 0.0, _clamp01(f / e)
+    else:
+        c = sum(d1[i] * r[i] for i in range(3))
+        if e <= 1e-9:
+            t, s = 0.0, _clamp01(-c / a)
+        else:
+            b = sum(d1[i] * d2[i] for i in range(3))
+            den = a * e - b * b
+            s = _clamp01((b * f - c * e) / den) if den > 1e-9 else 0.0
+            t = (b * s + f) / e
+            if t < 0:
+                t, s = 0.0, _clamp01(-c / a)
+            elif t > 1:
+                t, s = 1.0, _clamp01((b - c) / a)
+    cx = p1[0] + d1[0] * s - (p2[0] + d2[0] * t)
+    cy = p1[1] + d1[1] * s - (p2[1] + d2[1] * t)
+    cz = p1[2] + d1[2] * s - (p2[2] + d2[2] * t)
+    return math.hypot(cx, cy, cz), s, t
+
+
+def hit_zones(pos, yaw, crouch):
+    rx, rz = -math.cos(yaw or 0), math.sin(yaw or 0)
+    top = 0.78 if crouch else 1.0
+
+    def pt(side, y):
+        return (pos[0] + rx * side, pos[1] + y * top, pos[2] + rz * side)
+
+    return [
+        ("head", 1.8, pt(0, 1.62), pt(0, 1.78), 0.27),
+        ("torso", 1.0, pt(0, 0.92), pt(0, 1.48), 0.43),
+        ("arm", 0.8, pt(0.5, 0.78), pt(0.5, 1.38), 0.19),
+        ("arm", 0.8, pt(-0.5, 0.78), pt(-0.5, 1.38), 0.19),
+        ("legs", 0.75, pt(0.18, 0.14), pt(0.18, 0.88), 0.21),
+        ("legs", 0.75, pt(-0.18, 0.14), pt(-0.18, 0.88), 0.21),
+    ]
+
+
+def ray_vs_fighter(origin, direction, max_range, pos, yaw, crouch, radius_bonus=0.0):
+    end = tuple(origin[i] + direction[i] * max_range for i in range(3))
+    best = None
+    for zone, mult, a, b, radius in hit_zones(pos, yaw, crouch):
+        dist, t1, _ = segment_segment(origin, end, a, b)
+        if dist <= radius + radius_bonus:
+            hit_dist = t1 * max_range
+            if best is None or hit_dist < best["dist"]:
+                best = {"zone": zone, "mult": mult, "dist": hit_dist}
+    return best
+
+
+def ray_vs_world(origin, direction, max_range):
+    best = None
+    for o in OBSTACLES:
+        mins = (o[0] - o[2] / 2, 0.0, o[1] - o[3] / 2)
+        maxs = (o[0] + o[2] / 2, float(o[4]), o[1] + o[3] / 2)
+        tmin, tmax, ok = 0.0, max_range, True
+        for ax in range(3):
+            if abs(direction[ax]) < 1e-9:
+                if origin[ax] < mins[ax] or origin[ax] > maxs[ax]:
+                    ok = False
+                    break
+            else:
+                inv = 1.0 / direction[ax]
+                t1 = (mins[ax] - origin[ax]) * inv
+                t2 = (maxs[ax] - origin[ax]) * inv
+                if t1 > t2:
+                    t1, t2 = t2, t1
+                tmin = max(tmin, t1)
+                tmax = min(tmax, t2)
+                if tmin > tmax:
+                    ok = False
+                    break
+        if ok and tmin > 0.01 and (best is None or tmin < best["dist"]):
+            best = {"dist": tmin, "exit_dist": tmax, "obstacle": o}
+    return best
 SPAWNS = [(-38, -38), (38, -38), (-38, 38), (38, 38),
           (0, -42), (0, 42), (-42, 0), (42, 0)]
 
@@ -100,6 +224,31 @@ class Player:
         self.alive = True
         self.last_shot = 0.0
         self.room = None
+        self.history = deque()
+
+    def record(self, now=None):
+        now = time.monotonic() if now is None else now
+        self.history.append((now, self.x, self.y, self.z, self.ry, self.act))
+        cutoff = now - HISTORY_SECONDS
+        while len(self.history) > 2 and self.history[0][0] < cutoff:
+            self.history.popleft()
+
+    def position_at(self, when):
+        if not self.history:
+            return (self.x, self.y, self.z, self.ry, self.act)
+        if when <= self.history[0][0]:
+            return self.history[0][1:]
+        if when >= self.history[-1][0]:
+            return self.history[-1][1:]
+        for i in range(1, len(self.history)):
+            a, b = self.history[i - 1], self.history[i]
+            if a[0] <= when <= b[0]:
+                span = max(1e-6, b[0] - a[0])
+                t = (when - a[0]) / span
+                vals = [a[j] + (b[j] - a[j]) * t for j in range(1, 5)]
+                vals.append(int(b[5] if t > 0.5 else a[5]))  # act bits: nearest, not interpolated
+                return tuple(vals)
+        return self.history[-1][1:]
 
     def public(self):
         return {"id": self.id, "name": self.name, "character": self.character,
@@ -189,9 +338,19 @@ def place_at_spawn(player, room):
     idx = list(room.players).index(player.id) % len(SPAWNS)
     player.x, player.z = SPAWNS[idx]
     player.y = 0.0
+    player.history.clear()
+    player.record()
 
 
 async def handle_shoot(player, msg):
+    """Lag-compensated shot validation.
+
+    Claim: {targetId, weapon, origin[3], dir[3], zone, pen, rttMs,
+    travelMs, rewindMs?}. Server rewinds the target to the shooter's
+    view time: rewind = clamp(rtt/2 + interp + projectile travel,
+    0, 250ms). Claims without origin/dir (old clients) fall back to
+    range-only validation at base damage.
+    """
     room = player.room
     if room is None or not player.alive:
         return
@@ -204,14 +363,77 @@ async def handle_shoot(player, msg):
     if now - player.last_shot < weapon["cooldown"]:
         await send(player, {"type": "shot_rejected", "reason": "cooldown"})
         return
-    dist = ((player.x - target.x) ** 2 + (player.z - target.z) ** 2) ** 0.5
-    if dist > weapon["range"]:
-        await send(player, {"type": "shot_rejected", "reason": "out of range"})
-        return
+
+    def num(v, default=0.0):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return default
+
+    origin = msg.get("origin")
+    direction = msg.get("dir")
+    zone = "torso"
+    pen_factor = 1.0
+    rewind_ms = 0.0
+    if (isinstance(origin, (list, tuple)) and len(origin) == 3
+            and isinstance(direction, (list, tuple)) and len(direction) == 3):
+        origin = tuple(num(v) for v in origin)
+        direction = tuple(num(v) for v in direction)
+        dlen = math.hypot(*direction)
+        if dlen < 1e-6:
+            await send(player, {"type": "shot_rejected", "reason": "bad direction"})
+            return
+        direction = tuple(v / dlen for v in direction)
+
+        if msg.get("rewindMs") is not None:
+            rewind_ms = num(msg.get("rewindMs"))
+        else:
+            rewind_ms = (num(msg.get("rttMs")) / 2.0 + INTERP_MS
+                         + num(msg.get("travelMs")))
+        rewind_ms = max(0.0, min(REWIND_CAP_MS, rewind_ms))
+        view_t = now - rewind_ms / 1000.0
+
+        # Origin must be near the shooter's rewound position (anti-teleport).
+        sx, sy, sz, _sry, _sact = player.position_at(view_t)
+        if math.hypot(origin[0] - sx, origin[2] - sz) > 4.5 or not (sy - 0.6 <= origin[1] <= sy + 3.4):
+            await send(player, {"type": "shot_rejected", "reason": "origin too far from shooter"})
+            return
+
+        tx, ty, tz, try_, tact = target.position_at(view_t)
+        hit = ray_vs_fighter(origin, direction, weapon["range"],
+                             (tx, ty, tz), try_, bool(tact & 1),
+                             radius_bonus=0.10)  # small lag-comp tolerance
+        if hit is None:
+            await send(player, {"type": "shot_rejected", "reason": "miss (rewound hitbox)",
+                                "rewindMs": round(rewind_ms)})
+            return
+        zone = hit["zone"]
+        dist = hit["dist"]
+        world = ray_vs_world(origin, direction, weapon["range"])
+        if world and world["dist"] < dist - 0.05:
+            obstacle = world["obstacle"]
+            thickness = world["exit_dist"] - world["dist"]
+            if obstacle[5] != "building" and thickness < 2.6 and dist < world["dist"] + 14:
+                pen_factor = 0.55
+            else:
+                await send(player, {"type": "shot_rejected", "reason": "blocked by cover",
+                                    "rewindMs": round(rewind_ms)})
+                return
+        damage = damage_at_range(weapon, dist) * hit["mult"] * pen_factor
+    else:
+        # Legacy claim (no ray): range-only, base damage.
+        dist = math.hypot(player.x - target.x, player.z - target.z)
+        if dist > weapon["range"]:
+            await send(player, {"type": "shot_rejected", "reason": "out of range"})
+            return
+        damage = float(weapon["damage"])
+
     player.last_shot = now
-    target.hp -= weapon["damage"]
+    damage = round(damage, 1)
+    target.hp -= damage
     await broadcast(room, {"type": "hit", "targetId": target.id,
-                           "shooterId": player.id, "damage": weapon["damage"],
+                           "shooterId": player.id, "damage": damage,
+                           "zone": zone, "rewindMs": round(rewind_ms),
                            "hp": max(target.hp, 0)})
     if target.hp <= 0:
         target.hp = 0
@@ -308,6 +530,7 @@ async def handler(ws):
                     player.act = max(0, min(31, int(msg.get("act", 0))))
                 except (TypeError, ValueError):
                     continue
+                player.record()
                 await broadcast(player.room,
                                 {"type": "state", "playerId": player.id,
                                  "x": player.x, "y": player.y, "z": player.z,
@@ -336,7 +559,8 @@ async def handler(ws):
                     await broadcast(player.room, {"type": "chat", "from": player.name, "text": text})
 
             elif kind == "ping":
-                await send(player, {"type": "pong"})
+                await send(player, {"type": "pong", "t": msg.get("t"),
+                                    "serverTime": time.monotonic() * 1000})
     except websockets.exceptions.ConnectionClosed:
         pass
     finally:
@@ -398,7 +622,7 @@ def process_request(connection, request):
         return http_response(200, base64.b64decode(OG_PNG_B64), "image/png")
     if path == "/health":
         body = json.dumps({"status": "ok", "game": "VOID STRIKES 1",
-                           "version": "1.5.0", "rooms": len(rooms),
+                           "version": "1.6.0", "rooms": len(rooms),
                            "players": player_count(), "peakPlayers": peak_players})
         return http_response(200, body, "application/json")
     if path.startswith("/models/") and path.endswith((".glb", ".gltf")):

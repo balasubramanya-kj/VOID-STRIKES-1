@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>VOID STRIKES 1 — Enter The Battle. Become The Legend.</title>
 <meta name="description" content="VOID STRIKES 1 — free 3D shooter in your browser. Battle Royale, Team Deathmatch 4v4, Zombie Apocalypse, Solo Survival, Training Ground, 8 operators and online squad rooms. ENTER THE BATTLE. BECOME THE LEGEND.">
 <meta name="theme-color" content="#e10600">
@@ -26,7 +26,7 @@
 <meta name="twitter:title" content="VOID STRIKES 1 — Enter The Battle. Become The Legend.">
 <meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 8 operators. Play instantly — no download.">
 <meta name="twitter:image" content="https://void-strikes-1.onrender.com/og.png">
-<link rel="stylesheet" href="css/style.css?v=1.5.0">
+<link rel="stylesheet" href="css/style.css?v=1.6.0">
 <script>
 /* Register the service worker IMMEDIATELY (not on window load) so Chrome
    Android sees an active worker with a fetch handler as early as possible
@@ -297,12 +297,15 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         <p><b>Mobile:</b> Dynamic joystick (touch left side, it appears under your thumb) · Drag right side to look ·
            FIRE / AIM / JUMP / GRENADE / RLD / WPN / CROUCH / ABILITY / EMOTE buttons ·
            Optional <b>gyro aim</b> (tilt phone to aim, works with drag) and auto-fire in Settings.
-           Red barrels explode; green/orange pickups heal / refill ammo + grenade; HP regens after 5s out of fire (single-player).</p>
+           Red barrels explode; green/orange pickups heal / refill ammo + grenade; HP regens after 5s out of fire (single-player).
+           Shooting: AR/SMG hitscan with range falloff, sniper is a real projectile with travel time + drop,
+           recoil follows a learnable spray pattern, spread blooms while firing/moving/jumping and tightens in ADS/crouch.
+           Online shots are lag-compensated (server rewind, capped 250ms) — ping shows top-left in online matches.</p>
       </div>
     </section>
   </main>
 
-  <footer>VOID STRIKES 1 · v1.5.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+  <footer>VOID STRIKES 1 · v1.6.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
 </div>
 
 <!-- ===== Install instructions (iOS / no install prompt) ===== -->
@@ -333,6 +336,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
       <div id="hudMode">BATTLE ROYALE</div>
       <div id="hudObjective">Last one standing</div>
       <div id="hudScore">KILLS 0</div>
+      <div id="pingHud" class="hidden">-- ms</div>
     </div>
     <canvas id="minimap" width="132" height="132"></canvas>
     <div id="killFeed"></div>
@@ -398,10 +402,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
-<script src="js/audio.js?v=1.5.0"></script>
-<script src="js/characters.js?v=1.5.0"></script>
-<script src="js/game.js?v=1.5.0"></script>
-<script src="js/app.js?v=1.5.0"></script>
+<script src="js/audio.js?v=1.6.0"></script>
+<script src="js/characters.js?v=1.6.0"></script>
+<script src="js/game.js?v=1.6.0"></script>
+<script src="js/app.js?v=1.6.0"></script>
 <!-- Optional GLB preview hook: if models/<operator-id>.glb exists on the
      server it is loaded for the selection preview; otherwise the original
      procedural model is used. Failure here never breaks the game. -->

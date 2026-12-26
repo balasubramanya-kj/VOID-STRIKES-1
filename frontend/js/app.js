@@ -380,7 +380,12 @@
       opts.remotes = Array.from(mp.players.values()).filter(function (p) { return p.id !== mp.myId; });
       opts.mp = {
         sendState: function (x, y, z, ry, act) { mpSend({ type: 'state', x: x, y: y, z: z, ry: ry, act: act || 0 }); },
-        sendShoot: function (targetId, weapon) { mpSend({ type: 'shoot', targetId: targetId, weapon: weapon }); }
+        sendShoot: function (claim) {
+          if (typeof claim === 'string') claim = { targetId: claim, weapon: arguments[1] };
+          claim.type = 'shoot';
+          claim.rttMs = Math.round(mp.rttMs || 0); // server rewind = rtt/2 + 100ms interp, capped 250ms
+          mpSend(claim);
+        }
       };
     }
     window.VSGame.start(mode, opts);
@@ -659,7 +664,7 @@
   }
 
   /* ---------- multiplayer client ---------- */
-  var mp = { ws: null, code: null, myId: null, players: new Map() };
+  var mp = { ws: null, code: null, myId: null, players: new Map(), rttMs: 0, pingTimer: null };
   function mpStatus(text, cls) {
     var el = $('mpStatus'); el.textContent = text;
     el.className = 'mp-status' + (cls ? ' ' + cls : '');
@@ -698,8 +703,14 @@
     mpStatus('Connecting to VOID STRIKES 1 server…');
     var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     mp.ws = new WebSocket(proto + '//' + location.host + '/ws');
-    mp.ws.onopen = function () { mpSend(firstMessage); };
+    mp.ws.onopen = function () {
+      mpSend(firstMessage);
+      clearInterval(mp.pingTimer);
+      var ping = function () { mpSend({ type: 'ping', t: performance.now() }); };
+      ping(); mp.pingTimer = setInterval(ping, 2000);
+    };
     mp.ws.onclose = function () {
+      clearInterval(mp.pingTimer); mp.pingTimer = null; mp.rttMs = 0;
       if (mp.code) mpStatus('Disconnected from room ' + mp.code + '.', 'err');
       mp.code = null; mp.myId = null; mp.players.clear();
       $('mpRoom').classList.add('hidden');
@@ -745,8 +756,19 @@
           window.VSGame.remoteState(msg.playerId, msg.x, msg.y, msg.z, msg.ry, msg.act);
           break;
         }
+        case 'pong': {
+          if (typeof msg.t === 'number') {
+            var rtt = performance.now() - msg.t;
+            mp.rttMs = mp.rttMs ? mp.rttMs * 0.7 + rtt * 0.3 : rtt;
+            if (window.VSGame.setPing) window.VSGame.setPing(mp.rttMs);
+          }
+          break;
+        }
+        case 'shot_rejected':
+          if (window.VSGame.shotRejected) window.VSGame.shotRejected(msg.reason, msg.rewindMs);
+          break;
         case 'hit':
-          window.VSGame.remoteHit(msg.targetId, msg.shooterId, msg.hp, mp.myId);
+          window.VSGame.remoteHit(msg.targetId, msg.shooterId, msg.hp, mp.myId, msg.damage, msg.zone);
           break;
         case 'death':
           window.VSGame.remoteDeath(msg.targetId, msg.killerId, msg.scores, mp.myId, nameOf);

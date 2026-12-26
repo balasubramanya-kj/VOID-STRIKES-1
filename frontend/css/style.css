@@ -414,3 +414,63 @@ body.left-hand #joystickZone{left:auto;right:0}
 body.left-hand #joystick{left:auto;right:26px}
 body.left-hand .touch-btns{right:auto;left:18px;transform-origin:bottom left}
 @media (max-width:720px){body.left-hand .touch-btns{left:12px}}
+
+
+/* ---------- v1.6 mobile fix: dvh, safe-area, landscape HUD ---------- */
+html,body{overscroll-behavior-y:none}
+#gameWrap{height:100vh;height:100dvh;touch-action:none;overscroll-behavior:none;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#hud,#touchControls{touch-action:none}
+.tbtn{touch-action:none;-webkit-user-select:none;user-select:none}
+#pingHud{font-weight:900;letter-spacing:1px;font-size:13px;text-shadow:0 2px 6px #000}
+#pingHud.hidden{display:none}
+.touch-btns{right:calc(14px + env(safe-area-inset-right));bottom:calc(88px + env(safe-area-inset-bottom))}
+#joystick{left:calc(22px + env(safe-area-inset-left));bottom:calc(88px + env(safe-area-inset-bottom))}
+body.left-hand .touch-btns{left:calc(14px + env(safe-area-inset-left));right:auto}
+body.left-hand #joystick{right:calc(22px + env(safe-area-inset-right));left:auto}
+.hud-bottom-left{left:calc(16px + env(safe-area-inset-left));bottom:calc(16px + env(safe-area-inset-bottom))}
+.hud-bottom-right{right:calc(16px + env(safe-area-inset-right));bottom:calc(16px + env(safe-area-inset-bottom))}
+#minimap{right:calc(14px + env(safe-area-inset-right));top:calc(12px + env(safe-area-inset-top))}
+.hud-top-left{left:calc(16px + env(safe-area-inset-left));top:calc(12px + env(safe-area-inset-top))}
+/* Landscape phones (short height): compact everything, no overlaps.
+   Buttons bottom-right, ammo above them, health bottom-left under the
+   joystick arc, minimap small top-right, compass clear of pause. */
+@media (orientation:landscape) and (max-height:520px){
+  .touch-btns{grid-template-columns:repeat(3,52px);gap:7px;
+    bottom:calc(10px + env(safe-area-inset-bottom))}
+  .tbtn{width:52px;height:52px;font-size:9px}
+  .tbtn.shoot{width:68px;height:68px;font-size:11px}
+  .tbtn.grenade{font-size:17px}
+  #joystick{width:104px;height:104px;bottom:calc(14px + env(safe-area-inset-bottom))}
+  #joystickKnob{width:46px;height:46px}
+  #joystickZone{width:42%;height:78%}
+  #minimap{width:72px;height:72px}
+  #killFeed{top:calc(90px + env(safe-area-inset-top));font-size:11px;right:calc(12px + env(safe-area-inset-right))}
+  .hud-top-left{font-size:12px}
+  #hudMode{font-size:14px;letter-spacing:2px}
+  #hudObjective{font-size:11px}
+  #hudScore{font-size:12px}
+  #compass{width:min(300px,40vw);top:calc(8px + env(safe-area-inset-top))}
+  #fpsCounter{top:36px}
+  #pauseBtn{left:auto;right:calc(96px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top));
+    transform:none;width:40px;height:34px}
+  .hud-bottom-left{width:190px;bottom:calc(8px + env(safe-area-inset-bottom))}
+  #healthText{font-size:18px}
+  .health-bar{height:11px}
+  #abilityHudName{display:none}
+  .ability-bar{width:76px}
+  .hud-bottom-right{bottom:calc(188px + env(safe-area-inset-bottom))}
+  #ammoText{font-size:26px}
+  #weaponName{font-size:11px;letter-spacing:2px}
+  .weapon-slots{display:none}
+  #grenadeHud{font-size:14px}
+  #banner{top:16%;font-size:clamp(20px,5vh,34px)}
+  .overlay h2{font-size:clamp(28px,8vh,44px)}
+  .big{padding:11px;margin:6px auto}
+}
+@media (orientation:portrait) and (max-width:720px){
+  .touch-btns{bottom:calc(84px + env(safe-area-inset-bottom))}
+  #joystick{bottom:calc(84px + env(safe-area-inset-bottom))}
+  .hud-bottom-left{bottom:calc(228px + env(safe-area-inset-bottom))}
+  .hud-bottom-right{bottom:calc(228px + env(safe-area-inset-bottom))}
+}
