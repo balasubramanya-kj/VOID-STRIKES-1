@@ -45,12 +45,15 @@ your room code.
 jump; coyote time + jump buffering; you can land on crates) · Ctrl (hold) /
 C (toggle) crouch · **Sprint + crouch = slide** · Mouse look (click to lock) ·
 Click shoot · Right-mouse aim/zoom · R reload · 1/2/3 switch weapon ·
-**G frag grenade** · **Q ability** · **B emote** · P or Esc pause
+**G frag grenade** · **Q ability** · **B emote** · P or Esc pause ·
+**F drive/exit VOID BUGGY** (WASD drive, Space handbrake, H horn) ·
+**E pick up loot** (BR) · **H medkit** · **X shield cell** · **Tab/I inventory**
 
 **Mobile:** Dynamic joystick (touch the left side — it appears under your
 thumb; push fully to sprint, hold CROUCH while sprinting to slide) · Drag
 right side to look · FIRE / AIM / JUMP / 💣 GRENADE / RLD / WPN / CROUCH /
-ABILITY / EMOTE buttons · Optional **gyro aim** (Settings: off / always /
+ABILITY / EMOTE buttons · PICK/DRIVE context button,
+🎒 bag, ✚ heal, GAS/BRAKE/📯 while driving · Optional **gyro aim** (Settings: off / always /
 scope-only, sensitivity, invert Y, calibrate/recenter — tilt the phone to
 aim, combines with drag; iOS asks for motion permission) · Optional
 auto-fire + soft aim assist (single-player) · Button size/opacity and
@@ -212,5 +215,6 @@ server-validated damage, cooldown + range rejection, and chat.
 | 1.5 | Proper game: gyro aim, jump/slide, grenades, barrels, pickups |
 | 1.6 | Mobile polish + shooting pipeline (ballistics, recoil, lag compensation) |
 | 1.7 | Smooth 60 FPS: dynamic resolution, graphics/FPS settings |
-| 2.0 | VOID STRIKES X: rebrand, parachute drop, Solo/Duo/Squad BR with revive, 5-phase zone (this release) |
-| Next | Vehicles, loot/inventory, ranked/leaderboard, online BR sync |
+| 2.0 | VOID STRIKES X: rebrand, parachute drop, Solo/Duo/Squad BR with revive, 5-phase zone |
+| 2.1 | Phase 2: drivable VOID BUGGY, BR loot (weapons/ammo/attachments/armor), airdrop, in-match inventory (this release) |
+| Next | Ranked/leaderboard, online BR sync |

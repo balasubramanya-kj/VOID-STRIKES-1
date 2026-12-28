@@ -499,3 +499,72 @@ body.left-hand #joystick{right:calc(22px + env(safe-area-inset-right));left:auto
 .tbtn.deploy,.tbtn.revive{position:absolute;right:18%;bottom:34%;width:auto;padding:0 18px;border-radius:999px;background:rgba(225,6,0,.82);color:#fff;font-weight:900}
 .tbtn.revive{background:rgba(20,140,70,.88)}
 @media (max-height:500px){#squadHud{top:74px;transform:scale(.82);transform-origin:top left}#dropHud{top:12%}}
+
+/* VOID STRIKES X Phase 2: vehicle + loot + inventory */
+#interactHud{position:absolute;left:50%;bottom:31%;transform:translateX(-50%);z-index:7;
+  background:rgba(5,5,8,.72);border:1px solid #ffd23f;color:#fff;font-weight:900;
+  letter-spacing:.06em;padding:9px 16px;text-shadow:0 2px 6px #000;pointer-events:none;
+  white-space:nowrap;max-width:92vw}
+#castHud{position:absolute;left:50%;bottom:38%;transform:translateX(-50%);z-index:7;
+  color:#5ee07a;font-weight:900;text-align:center;text-shadow:0 2px 8px #000;pointer-events:none}
+#castHud .revive-bar div{background:#5ee07a}
+#vehicleHud{position:absolute;right:calc(18px + env(safe-area-inset-right));
+  bottom:calc(150px + env(safe-area-inset-bottom));z-index:6;text-align:right;
+  color:#fff;text-shadow:0 2px 8px #000;pointer-events:none}
+#vehicleHud b{font-size:44px;font-style:italic;line-height:1}
+#vehicleHud span{font-weight:900;color:#ffd23f;margin-left:4px}
+#vehicleHud small{display:block;letter-spacing:.18em;font-weight:900;color:#ffb3ad}
+.vehicle-hp{width:150px;height:9px;background:rgba(0,0,0,.65);
+  border:1px solid rgba(255,255,255,.5);margin:5px 0 3px auto}
+#vehicleHpFill{height:100%;width:100%;background:linear-gradient(90deg,#8f0300,#ffd23f)}
+#invHud{font-size:14px;font-weight:900;text-shadow:0 2px 6px #000;margin-top:3px;color:#d8d8de}
+.tbtn.interact{position:absolute;right:18%;bottom:34%;width:auto;padding:0 20px;
+  border-radius:999px;background:rgba(190,140,0,.9);color:#fff;font-weight:900}
+.tbtn.bag,.tbtn.heal{border-color:#ffd23f}
+.tbtn.gas{background:rgba(20,140,70,.88)}
+.tbtn.brake{background:rgba(190,5,0,.88)}
+#inventoryMenu{z-index:9;background:rgba(0,0,0,.86);justify-content:flex-start;
+  overflow-y:auto;padding-top:26px}
+#inventoryMenu h2{font-size:clamp(28px,6vw,44px);margin-bottom:4px}
+.inv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
+  gap:10px;width:min(860px,94vw);margin:10px 0 16px;text-align:left}
+.inv-item{background:rgba(18,18,24,.96);border:1px solid #3a3a44;border-left:3px solid #e10600;
+  padding:12px;display:flex;flex-direction:column;gap:4px;color:#eee}
+.inv-item.active{border-color:#ffd23f;box-shadow:0 0 14px rgba(255,210,63,.25)}
+.inv-item b{letter-spacing:.04em}
+.inv-item span{color:#b9b9c2;font-size:13px;font-weight:700}
+.inv-btns{display:flex;gap:7px;margin-top:7px}
+.inv-btns button{flex:1;background:#1d1d26;color:#fff;border:1px solid #55555f;
+  padding:9px 4px;font-weight:900;letter-spacing:.08em;cursor:pointer;font-family:inherit}
+.inv-btns button:active{background:#e10600}
+@media (orientation:landscape) and (max-height:520px){
+  #vehicleHud{bottom:calc(118px + env(safe-area-inset-bottom))}
+  #vehicleHud b{font-size:30px}
+  #interactHud{bottom:26%;font-size:13px;padding:7px 12px}
+  #castHud{bottom:34%}
+  #invHud{font-size:12px}
+  .inv-grid{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+  #inventoryMenu{padding-top:12px}
+}
+/* Phase 2 touch placement: outside the button grid so landscape never overflows */
+#touchControls .tbtn.interact{position:absolute;left:50%;right:auto;bottom:23%;
+  transform:translateX(-50%);width:auto;height:56px;padding:0 24px;border-radius:999px;z-index:8}
+#touchControls .tbtn.bag{position:absolute;left:calc(14px + env(safe-area-inset-left));top:44%;z-index:8}
+#touchControls .tbtn.heal{position:absolute;left:calc(14px + env(safe-area-inset-left));top:57%;z-index:8}
+body.left-hand #touchControls .tbtn.bag{left:auto;right:calc(14px + env(safe-area-inset-right))}
+body.left-hand #touchControls .tbtn.heal{left:auto;right:calc(14px + env(safe-area-inset-right))}
+#touchControls .tbtn.gas{position:absolute;right:calc(20px + env(safe-area-inset-right));
+  bottom:calc(104px + env(safe-area-inset-bottom));width:84px;height:84px;z-index:8}
+#touchControls .tbtn.brake{position:absolute;right:calc(118px + env(safe-area-inset-right));
+  bottom:calc(104px + env(safe-area-inset-bottom));width:76px;height:76px;z-index:8}
+#touchControls .tbtn.horn{position:absolute;right:calc(28px + env(safe-area-inset-right));
+  bottom:calc(202px + env(safe-area-inset-bottom));z-index:8}
+#vehicleHud{bottom:calc(292px + env(safe-area-inset-bottom))}
+@media (orientation:landscape) and (max-height:520px){
+  #vehicleHud{bottom:calc(196px + env(safe-area-inset-bottom))}
+  #touchControls .tbtn.gas{bottom:calc(14px + env(safe-area-inset-bottom));width:72px;height:72px}
+  #touchControls .tbtn.brake{bottom:calc(14px + env(safe-area-inset-bottom));right:calc(104px + env(safe-area-inset-right));width:66px;height:66px}
+  #touchControls .tbtn.horn{bottom:calc(96px + env(safe-area-inset-bottom))}
+  #touchControls .tbtn.bag{top:38%}
+  #touchControls .tbtn.heal{top:56%}
+}

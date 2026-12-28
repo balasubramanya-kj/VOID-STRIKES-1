@@ -6,7 +6,7 @@
 
   var MODES = [
     { id: 'br', icon: '🪂', name: 'BATTLE ROYALE', players: '8 FIGHTERS',
-      desc: 'Parachute into VOID CITY in Solo, Duo or Squad. Revive teammates, survive the shrinking zone — last team standing wins.' },
+      desc: 'Parachute in Solo, Duo or Squad. Loot weapons, attachments and armor, grab the airdrop, drive the VOID BUGGY, revive teammates — last team standing wins.' },
     { id: 'tdm', icon: '⚔️', name: 'TEAM DEATHMATCH', players: '4 VS 4',
       desc: 'You and 3 ally bots against 4 enemies. Respawn and fight — first squad to 10 eliminations wins.' },
     { id: 'survival', icon: '🌊', name: 'SOLO SURVIVAL', players: '1 VS WAVES',

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES X — multiplayer + static file server (v2.0.0)
+VOID STRIKES X — multiplayer + static file server (v2.1.0)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -622,7 +622,7 @@ def process_request(connection, request):
         return http_response(200, base64.b64decode(OG_PNG_B64), "image/png")
     if path == "/health":
         body = json.dumps({"status": "ok", "game": "VOID STRIKES X",
-                           "version": "2.0.0", "rooms": len(rooms),
+                           "version": "2.1.0", "rooms": len(rooms),
                            "players": player_count(), "peakPlayers": peak_players})
         return http_response(200, body, "application/json")
     if path.startswith("/models/") and path.endswith((".glb", ".gltf")):

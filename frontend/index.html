@@ -26,7 +26,7 @@
 <meta name="twitter:title" content="VOID STRIKES X — No Mercy. No Limits. Only Survival.">
 <meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 8 operators. Play instantly — no download.">
 <meta name="twitter:image" content="https://void-strikes-1.onrender.com/og.png">
-<link rel="stylesheet" href="css/style.css?v=2.0.0">
+<link rel="stylesheet" href="css/style.css?v=2.1.0">
 <script>
 /* Register the service worker IMMEDIATELY (not on window load) so Chrome
    Android sees an active worker with a fetch handler as early as possible
@@ -114,7 +114,8 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         <div class="map-info">
           <h3>VOID CITY — SECTOR 7</h3>
           <p>Ruined city blocks, crates and watchtowers. One map, built for every mode.
-             Parachute in Solo, Duo or Squad — last team standing wins.</p>
+             Parachute in Solo, Duo or Squad, loot the city, grab the airdrop,
+             drive the VOID BUGGY — last team standing wins.</p>
           <div class="map-tags"><span>100 × 100</span><span>URBAN</span><span>ALL MODES</span></div>
         </div>
       </div>
@@ -310,9 +311,13 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         <h3>CONTROLS</h3>
         <p><b>PC:</b> WASD move · Shift sprint · Space jump (tap = short hop, hold = full jump; land on crates) ·
            Ctrl/C crouch · Sprint + crouch = <b>slide</b> · Mouse look · Click shoot ·
-           Right-mouse aim · R reload · 1/2/3 weapons · <b>G frag grenade</b> · <b>Q ability</b> · <b>B emote</b> · P / Esc pause</p>
+           Right-mouse aim · R reload · 1/2/3 weapons · <b>G frag grenade</b> · <b>Q ability</b> · <b>B emote</b> · P / Esc pause<br>
+           <b>Phase 2:</b> <b>F</b> drive/exit the VOID BUGGY (WASD drive, Space handbrake, H horn) ·
+           <b>E</b> pick up loot (BR) · <b>H</b> medkit · <b>X</b> shield cell · <b>Tab / I</b> inventory.
+           Loot weapons, ammo, scope/grip/extended-mag attachments, helmet/vest armor and the mid-match airdrop in Battle Royale.</p>
         <p><b>Mobile:</b> Dynamic joystick (touch left side, it appears under your thumb) · Drag right side to look ·
            FIRE / AIM / JUMP / GRENADE / RLD / WPN / CROUCH / ABILITY / EMOTE buttons ·
+           PICK / DRIVE context button, 🎒 bag, ✚ heal, GAS/BRAKE/📯 while driving (joystick also steers) ·
            Optional <b>gyro aim</b> (tilt phone to aim, works with drag) and auto-fire in Settings.
            Red barrels explode; green/orange pickups heal / refill ammo + grenade; HP regens after 5s out of fire (single-player).
            Shooting: AR/SMG hitscan with range falloff, sniper is a real projectile with travel time + drop,
@@ -322,7 +327,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     </section>
   </main>
 
-  <footer>VOID STRIKES X · v2.0.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+  <footer>VOID STRIKES X · v2.1.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
 </div>
 
 <!-- ===== Install instructions (iOS / no install prompt) ===== -->
@@ -361,6 +366,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     <div id="dropHud" class="hidden"><b id="dropAlt">85m</b><span id="dropSpeed">0 km/h</span><small id="dropHint">SPACE deploy parachute · SHIFT dive · F fast-drop</small></div>
     <div id="squadHud" class="hidden"></div>
     <div id="reviveHud" class="hidden"><span id="reviveText">Hold E to revive</span><div class="revive-bar"><div id="reviveFill"></div></div></div>
+    <div id="interactHud" class="hidden"></div>
+    <div id="castHud" class="hidden"><span id="castText">HEALING…</span><div class="revive-bar"><div id="castFill"></div></div></div>
+    <div id="vehicleHud" class="hidden"><b id="speedText">0</b><span>km/h</span>
+      <div class="vehicle-hp"><div id="vehicleHpFill"></div></div><small>VOID BUGGY</small></div>
 
     <div class="hud-bottom-left">
       <div id="hudName">PLAYER</div>
@@ -375,6 +384,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
       <div id="ammoText">30 <span>/ ∞</span></div>
       <div id="reloadHint" class="hidden">PRESS R TO RELOAD</div>
       <div id="grenadeHud">💣 <span id="grenadeCount">2</span> <small id="grenadeKey">G</small></div>
+      <div id="invHud">✚0 🩹1 🛡0</div>
       <div class="weapon-slots" id="weaponSlots"></div>
     </div>
     <button id="pauseBtn" title="Pause">❚❚</button>
@@ -397,11 +407,24 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
       <button id="btnDeploy" class="tbtn deploy hidden">🪂 DEPLOY</button>
       <button id="btnRevive" class="tbtn revive hidden">✚ REVIVE</button>
     </div>
+    <button id="btnInteract" class="tbtn interact hidden">PICK</button>
+    <button id="btnBag" class="tbtn bag">🎒</button>
+    <button id="btnHeal" class="tbtn heal">✚</button>
+    <button id="btnGas" class="tbtn gas hidden">GAS</button>
+    <button id="btnBrake" class="tbtn brake hidden">BRAKE</button>
+    <button id="btnHorn" class="tbtn horn hidden">📯</button>
   </div>
 
   <div id="lockPrompt" class="overlay hidden">
     <h2>CLICK TO DEPLOY</h2>
     <p>Mouse locks for aiming. Press Esc to pause.</p>
+  </div>
+
+  <div id="inventoryMenu" class="overlay hidden">
+    <h2>🎒 INVENTORY</h2>
+    <p id="invSub">Loot from the city + airdrops. In-match only.</p>
+    <div id="invGrid" class="inv-grid"></div>
+    <button id="invCloseBtn" class="btn-primary big">CLOSE (TAB)</button>
   </div>
 
   <div id="pauseMenu" class="overlay hidden">
@@ -425,10 +448,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
-<script src="js/audio.js?v=2.0.0"></script>
-<script src="js/characters.js?v=2.0.0"></script>
-<script src="js/game.js?v=2.0.0"></script>
-<script src="js/app.js?v=2.0.0"></script>
+<script src="js/audio.js?v=2.1.0"></script>
+<script src="js/characters.js?v=2.1.0"></script>
+<script src="js/game.js?v=2.1.0"></script>
+<script src="js/app.js?v=2.1.0"></script>
 <!-- Optional GLB preview hook: if models/<operator-id>.glb exists on the
      server it is loaded for the selection preview; otherwise the original
      procedural model is used. Failure here never breaks the game. -->

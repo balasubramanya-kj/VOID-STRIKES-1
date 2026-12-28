@@ -96,4 +96,56 @@ assert(T.zonePhase(62).phase === 1 && T.zonePhase(42).phase === 2 &&
        T.zonePhase(16).phase === 4 && T.zonePhase(8).damage > T.zonePhase(62).damage);
 console.log('PASS BR solo/duo/squad plans + zone phases');
 
-console.log('\nALL SHOOTING LOGIC TESTS PASSED');
+
+// --- Phase 2 loot table ---
+const kinds = new Set();
+for (let i = 0; i < 200; i++) kinds.add(T.lootRoll(i / 200));
+['ammo','bandage','weapon','medkit','shield','grenade','scope','grip','extmag','helmet','vest']
+  .forEach(k => assert(kinds.has(k), 'loot table missing ' + k));
+assert.strictEqual(T.lootRoll(0), 'ammo');
+assert(T.LOOT_DEFS.airdrop.rarity === 'legendary');
+console.log('PASS loot table covers all kinds');
+
+// --- Phase 2 attachments / armor / heals ---
+let st = T.attachmentStats('ar', {});
+assert(st.mag === 30 && st.zoom === 55 && st.recoilMult === 1);
+st = T.attachmentStats('ar', { extmag: true, scope: true, grip: true });
+assert(st.mag === 45, 'extmag +50% ' + st.mag);
+assert(Math.abs(st.zoom - 55 * 0.72) < 1e-9 && st.recoilMult === 0.72 && st.spreadMult < 0.82);
+assert(T.attachmentStats('sniper', { extmag: true }).mag === 8);
+assert(T.armorReduction(0, 0) === 0);
+assert(Math.abs(T.armorReduction(3, 3) - 0.30) < 1e-9, 'lv3+lv3 = -30%');
+assert(T.armorReduction(2, 1) > T.armorReduction(1, 1));
+assert(T.healAmount('medkit') === 50 && T.healAmount('bandage') === 20 &&
+       T.healAmount('shield') === 50);
+console.log('PASS attachment stats / armor tiers / heal amounts');
+
+// --- Phase 2 vehicle physics ---
+let v = { x: 0, z: 0, yaw: 0, speed: 0 };
+for (let i = 0; i < 240; i++) v = T.vehicleStep(v, { throttle: 1, steer: 0 }, 1 / 60);
+assert(v.speed > 18 && v.speed <= 24, 'top speed capped ' + v.speed);
+assert(v.z > 40 && Math.abs(v.x) < 0.01, 'drives forward +z at yaw 0');
+const cruise = v.speed;
+for (let i = 0; i < 120; i++) v = T.vehicleStep(v, { throttle: -1, steer: 0 }, 1 / 60);
+assert(v.speed < cruise - 8, 'brake slows hard');
+for (let i = 0; i < 240; i++) v = T.vehicleStep(v, { throttle: -1, steer: 0 }, 1 / 60);
+assert(v.speed >= -8.5 && v.speed < -4, 'reverse capped ' + v.speed);
+// steering: right turn decreases yaw (player convention), only while moving
+let parked = T.vehicleStep({ x: 0, z: 0, yaw: 1, speed: 0 }, { throttle: 0, steer: 1 }, 0.5);
+assert(Math.abs(parked.yaw - 1) < 1e-9, 'no steering while parked');
+let turning = { x: 0, z: 0, yaw: 0, speed: 14 };
+for (let i = 0; i < 60; i++) turning = T.vehicleStep(turning, { throttle: 1, steer: 1 }, 1 / 60);
+assert(turning.yaw < -0.6 && turning.x < -2, 'right turn from +z heads -x, yaw=' + turning.yaw);
+// handbrake stops faster than coasting
+let hb = { x: 0, z: 0, yaw: 0, speed: 20 }, coast = { x: 0, z: 0, yaw: 0, speed: 20 };
+for (let i = 0; i < 60; i++) {
+  hb = T.vehicleStep(hb, { throttle: 0, steer: 0, handbrake: true }, 1 / 60);
+  coast = T.vehicleStep(coast, { throttle: 0, steer: 0 }, 1 / 60);
+}
+assert(hb.speed < coast.speed * 0.4, 'handbrake ' + hb.speed + ' vs coast ' + coast.speed);
+// run-over damage curve
+assert(T.runOverDamage(4) === 0 && T.runOverDamage(10) > 40 &&
+       T.runOverDamage(24) <= 95 && T.runOverDamage(-12) > 40);
+console.log('PASS vehicle physics (accel/brake/reverse/steer/handbrake/run-over)');
+
+console.log('\nALL SHOOTING + PHASE 2 LOGIC TESTS PASSED');

@@ -4,6 +4,7 @@
   'use strict';
   var ctx = null, musicGain = null, sfxGain = null, musicTimer = null, step = 0;
   var windSrc = null, windGain = null, windFilter = null;
+  var engineOsc = null, engineGain = null, engineFilter = null;
   var settings = { music: 35, sfx: 80, mute: false };
 
   function ensure() {
@@ -96,6 +97,39 @@
       var lv = settings.mute ? 0 : Math.min(0.34, level * 0.34);
       windGain.gain.setTargetAtTime(lv, ctx.currentTime, 0.09);
       windFilter.frequency.setTargetAtTime(420 + level * 900, ctx.currentTime, 0.12);
+    },
+    /* Phase 2: buggy engine (pitch follows speed), horn, crash, heal */
+    engine: function (level) {
+      if (level <= 0.01) {
+        if (engineGain && ctx) engineGain.gain.setTargetAtTime(0, ctx.currentTime, 0.08);
+        return;
+      }
+      if (!ensure()) return;
+      if (!engineOsc) {
+        engineOsc = ctx.createOscillator(); engineOsc.type = 'sawtooth';
+        engineFilter = ctx.createBiquadFilter(); engineFilter.type = 'lowpass';
+        engineFilter.frequency.value = 520;
+        engineGain = ctx.createGain(); engineGain.gain.value = 0;
+        engineOsc.connect(engineFilter); engineFilter.connect(engineGain);
+        engineGain.connect(sfxGain); engineOsc.start();
+      }
+      var lv = settings.mute ? 0 : 0.035 + level * 0.11;
+      engineOsc.frequency.setTargetAtTime(52 + level * 168, ctx.currentTime, 0.07);
+      engineFilter.frequency.setTargetAtTime(420 + level * 900, ctx.currentTime, 0.09);
+      engineGain.gain.setTargetAtTime(lv, ctx.currentTime, 0.07);
+    },
+    horn: function () {
+      tone(370, 0.38, 0.30, 'square'); tone(466, 0.38, 0.24, 'square');
+    },
+    crash: function () { burst(0.28, 700, 0.55); tone(95, 0.3, 0.4, 'triangle', 45); },
+    heal: function () {
+      tone(520, 0.18, 0.16, 'sine', 780);
+      setTimeout(function () { tone(780, 0.22, 0.16, 'sine', 1040); }, 160);
+    },
+    airdrop: function () {
+      [880, 880, 1174].forEach(function (f, i) {
+        setTimeout(function () { tone(f, 0.16, 0.2, 'square'); }, i * 190);
+      });
     },
     deploy: function () { burst(0.28, 1600, 0.28, 'bandpass'); tone(300, 0.2, 0.12, 'triangle', 520); },
     revive: function () { tone(620, 0.12, 0.2, 'triangle'); setTimeout(function(){tone(930,0.18,0.22,'triangle');},110); },

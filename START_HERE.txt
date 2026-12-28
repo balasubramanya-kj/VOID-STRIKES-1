@@ -1,9 +1,10 @@
-VOID STRIKES X v2.0.0 - ONE ZIP, ONE COMMAND
+VOID STRIKES X v2.1.0 - ONE ZIP, ONE COMMAND
 =============================================
 NO MERCY. NO LIMITS. ONLY SURVIVAL.
 
 Everything is inside this ONE zip: lobby, 5 modes, Battle Royale with
-parachute drop + Solo / Duo / Squad teams + revive, 8 operators,
+parachute drop + Solo / Duo / Squad teams + revive, drivable VOID BUGGY,
+BR loot + attachments + armor + airdrop + inventory, 8 operators,
 customization, abilities, online rooms, quick match, invite links,
 rematch, gyro aim, slide/grenades/barrels/pickups, bot difficulty,
 60 FPS graphics options, and the installable phone app with the new
@@ -33,4 +34,11 @@ BATTLE ROYALE CONTROLS:
 - Parachute: WASD / joystick steer, SHIFT dive, SPACE deploy canopy
   (hold SPACE to flare), F fast-drop. Phone: DEPLOY button.
 - Revive a downed teammate: stand close, hold E (phone: REVIVE).
+- Loot: walk to glowing loot, press E (phone: PICK). Weapons, ammo,
+  scope/grip/extended-mag attachments, helmet/vest armor, medkits.
+- Medkit H, shield cell X, inventory Tab (phone: bag button).
+- Airdrop falls mid-match - purple marker on the minimap.
+- Buggy: press F near it (phone: DRIVE), WASD drive, Space handbrake,
+  H horn, F exit. Phone: joystick steers, GAS/BRAKE buttons.
+  Run over enemies, watch buggy HP - it smokes, burns and explodes.
 - Last team standing wins. Watch the shrinking zone.
