@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES 1 — multiplayer + static file server (v1.7.0)
+VOID STRIKES X — multiplayer + static file server (v2.0.0)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -621,8 +621,8 @@ def process_request(connection, request):
             from og_image import OG_PNG_B64
         return http_response(200, base64.b64decode(OG_PNG_B64), "image/png")
     if path == "/health":
-        body = json.dumps({"status": "ok", "game": "VOID STRIKES 1",
-                           "version": "1.7.0", "rooms": len(rooms),
+        body = json.dumps({"status": "ok", "game": "VOID STRIKES X",
+                           "version": "2.0.0", "rooms": len(rooms),
                            "players": player_count(), "peakPlayers": peak_players})
         return http_response(200, body, "application/json")
     if path.startswith("/models/") and path.endswith((".glb", ".gltf")):
@@ -657,7 +657,7 @@ def process_request(connection, request):
 
 async def main():
     async with serve(handler, "0.0.0.0", PORT, process_request=process_request):
-        print(f"VOID STRIKES 1 server on http://0.0.0.0:{PORT}  (ws path: /ws)", flush=True)
+        print(f"VOID STRIKES X server on http://0.0.0.0:{PORT}  (ws path: /ws)", flush=True)
         await asyncio.Future()
 
 

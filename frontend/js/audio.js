@@ -1,8 +1,9 @@
-/* VOID STRIKES 1 — fully synthesized audio (WebAudio). No audio files,
+/* VOID STRIKES X — fully synthesized audio (WebAudio). No audio files,
    no copyrighted material. Starts only after a user interaction. */
 (function () {
   'use strict';
   var ctx = null, musicGain = null, sfxGain = null, musicTimer = null, step = 0;
+  var windSrc = null, windGain = null, windFilter = null;
   var settings = { music: 35, sfx: 80, mute: false };
 
   function ensure() {
@@ -75,6 +76,30 @@
     grenadeWarn: function () { tone(1560, 0.07, 0.18, 'square'); },
     pickup: function () { tone(740, 0.1, 0.22, 'triangle'); setTimeout(function () { tone(1180, 0.16, 0.22, 'triangle'); }, 80); },
     uiConfirm: function () { tone(880, 0.08, 0.18, 'triangle'); setTimeout(function () { tone(1320, 0.12, 0.16, 'triangle'); }, 70); },
+    wind: function (level) {
+      if (level <= 0.01) {
+        if (windGain && ctx) windGain.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
+        return;
+      }
+      if (!ensure()) return;
+      if (!windSrc) {
+        var buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+        var d = buf.getChannelData(0);
+        for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+        windSrc = ctx.createBufferSource(); windSrc.buffer = buf; windSrc.loop = true;
+        windFilter = ctx.createBiquadFilter(); windFilter.type = 'bandpass';
+        windFilter.frequency.value = 700; windFilter.Q.value = 0.55;
+        windGain = ctx.createGain(); windGain.gain.value = 0;
+        windSrc.connect(windFilter); windFilter.connect(windGain); windGain.connect(sfxGain);
+        windSrc.start();
+      }
+      var lv = settings.mute ? 0 : Math.min(0.34, level * 0.34);
+      windGain.gain.setTargetAtTime(lv, ctx.currentTime, 0.09);
+      windFilter.frequency.setTargetAtTime(420 + level * 900, ctx.currentTime, 0.12);
+    },
+    deploy: function () { burst(0.28, 1600, 0.28, 'bandpass'); tone(300, 0.2, 0.12, 'triangle', 520); },
+    revive: function () { tone(620, 0.12, 0.2, 'triangle'); setTimeout(function(){tone(930,0.18,0.22,'triangle');},110); },
+    downed: function () { tone(220, 0.3, 0.32, 'sawtooth', 90); },
     footstep: function () { burst(0.06, 420, 0.07, 'lowpass'); },
     explosion: function () { burst(0.8, 320, 1.0); tone(70, 0.7, 0.7, 'sine', 32); },
     zombie: function () { tone(85, 0.4, 0.25, 'sawtooth', 55); },

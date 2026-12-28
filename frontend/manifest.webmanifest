@@ -1,8 +1,8 @@
 {
-  "name": "VOID STRIKES 1",
-  "short_name": "VOID STRIKES",
+  "name": "VOID STRIKES X",
+  "short_name": "VOID STRIKES X",
   "id": "/",
-  "description": "VOID STRIKES 1 \u2014 free 3D shooter. Battle Royale, Team Deathmatch 4v4, Zombie Apocalypse, Solo Survival, Training Ground, 8 operators and online squad rooms. ENTER THE BATTLE. BECOME THE LEGEND.",
+  "description": "VOID STRIKES X \u2014 free 3D shooter. Battle Royale, Team Deathmatch 4v4, Zombie Apocalypse, Solo Survival, Training Ground, 8 operators and online squad rooms. NO MERCY. NO LIMITS. ONLY SURVIVAL.",
   "lang": "en",
   "dir": "ltr",
   "start_url": "/",
@@ -66,14 +66,14 @@
       "sizes": "720x1280",
       "type": "image/png",
       "form_factor": "narrow",
-      "label": "VOID STRIKES 1 \u2014 Enter the battle"
+      "label": "VOID STRIKES X \u2014 No mercy. No limits. Only survival."
     },
     {
       "src": "/icons/screenshot-wide.png",
       "sizes": "1200x630",
       "type": "image/png",
       "form_factor": "wide",
-      "label": "VOID STRIKES 1 \u2014 Battle Royale, online squad rooms"
+      "label": "VOID STRIKES X \u2014 Battle Royale, online squad rooms"
     }
   ],
   "shortcuts": [

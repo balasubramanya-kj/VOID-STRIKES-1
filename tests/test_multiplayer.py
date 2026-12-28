@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Two-client WebSocket test for VOID STRIKES 1.
+"""Two-client WebSocket test for VOID STRIKES X.
 
 Usage: start the server first, then:
     VS1_PORT=8899 python tests/test_multiplayer.py

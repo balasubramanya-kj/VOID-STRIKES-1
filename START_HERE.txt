@@ -1,22 +1,36 @@
-VOID STRIKES 1 - ONE ZIP, ONE COMMAND
-======================================
-Everything (latest v1.6.0: lobby, 5 modes, 8 operators, customization,
-abilities, online rooms, quick match, invite links, rematch,
-gyro aim, slide/grenades/barrels/pickups, bot difficulty,
-installable phone app with VOID STRIKES 1 logo) is inside this ONE zip. Ignore/delete all older
-VOID_STRIKES zip files.
+VOID STRIKES X v2.0.0 - ONE ZIP, ONE COMMAND
+=============================================
+NO MERCY. NO LIMITS. ONLY SURVIVAL.
+
+Everything is inside this ONE zip: lobby, 5 modes, Battle Royale with
+parachute drop + Solo / Duo / Squad teams + revive, 8 operators,
+customization, abilities, online rooms, quick match, invite links,
+rematch, gyro aim, slide/grenades/barrels/pickups, bot difficulty,
+60 FPS graphics options, and the installable phone app with the new
+VOID STRIKES X logo. Ignore/delete all older VOID_STRIKES zip files -
+VOID_STRIKES_X_FINAL.zip is the only one you need.
 
 EASIEST (Windows): extract this zip, open the VOID-STRIKES-1 folder,
-double-click  RUN_VOID_STRIKES_1.bat
+double-click  RUN_VOID_STRIKES_X.bat
 It stops any old server, installs what is needed, opens the game at
 http://localhost:8765 and starts the server. Keep that window open.
 
 ONE COMMAND (PowerShell, after downloading the zip):
-Get-NetTCPConnection -LocalPort 8765 -State Listen -EA SilentlyContinue | % { Stop-Process -Id $_.OwningProcess -Force -EA SilentlyContinue }; Expand-Archive -Force $HOME\Downloads\VOID_STRIKES_1_FINAL.zip $HOME\Downloads\VOID_STRIKES_1_FINAL; cd $HOME\Downloads\VOID_STRIKES_1_FINAL\VOID-STRIKES-1; .\RUN_VOID_STRIKES_1.bat
+Get-NetTCPConnection -LocalPort 8765 -State Listen -EA SilentlyContinue | % { Stop-Process -Id $_.OwningProcess -Force -EA SilentlyContinue }; Expand-Archive -Force $HOME\Downloads\VOID_STRIKES_X_FINAL.zip $HOME\Downloads\VOID_STRIKES_X_FINAL; cd $HOME\Downloads\VOID_STRIKES_X_FINAL\VOID-STRIKES-1; .\RUN_VOID_STRIKES_X.bat
 
-ONE FILE (no server): double-click VOID_STRIKES_1_ONE_FILE.html
-Single-player modes work. Online rooms need the .bat server above.
+ONE FILE (no server): double-click VOID_STRIKES_X_ONE_FILE.html
+Single-player modes work (internet needed for Three.js). Online rooms
+need the .bat server above or the live site.
 
-INSTALL ON PHONE (app): open https://void-strikes-1.onrender.com on your
-phone, tap INSTALL VOID STRIKES APP (Android Chrome) — or on iPhone Safari
-tap Share -> Add to Home Screen. Full-screen app with the V logo.
+PLAY LIVE / INSTALL ON PHONE (app): open
+https://void-strikes-1.onrender.com in Chrome (not inside WhatsApp /
+Instagram), tap INSTALL VOID STRIKES X APP - or on iPhone Safari tap
+Share -> Add to Home Screen. Full-screen landscape app, X logo.
+First open after a break can take ~30-60s (free server waking up).
+
+BATTLE ROYALE CONTROLS:
+- Pick Solo / Duo / Squad on the Battle Royale card, then PLAY.
+- Parachute: WASD / joystick steer, SHIFT dive, SPACE deploy canopy
+  (hold SPACE to flare), F fast-drop. Phone: DEPLOY button.
+- Revive a downed teammate: stand close, hold E (phone: REVIVE).
+- Last team standing wins. Watch the shrinking zone.

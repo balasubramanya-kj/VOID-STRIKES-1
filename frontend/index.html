@@ -3,30 +3,30 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<title>VOID STRIKES 1 — Enter The Battle. Become The Legend.</title>
-<meta name="description" content="VOID STRIKES 1 — free 3D shooter in your browser. Battle Royale, Team Deathmatch 4v4, Zombie Apocalypse, Solo Survival, Training Ground, 8 operators and online squad rooms. ENTER THE BATTLE. BECOME THE LEGEND.">
+<title>VOID STRIKES X — No Mercy. No Limits. Only Survival.</title>
+<meta name="description" content="VOID STRIKES X — free 3D shooter in your browser. Battle Royale, Team Deathmatch 4v4, Zombie Apocalypse, Solo Survival, Training Ground, 8 operators and online squad rooms. NO MERCY. NO LIMITS. ONLY SURVIVAL.">
 <meta name="theme-color" content="#e10600">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="apple-mobile-web-app-title" content="VOID STRIKES">
+<meta name="apple-mobile-web-app-title" content="VOID STRIKES X">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
-<meta name="keywords" content="VOID STRIKES 1, browser shooter, battle royale, multiplayer game, free online game">
+<meta name="keywords" content="VOID STRIKES X, browser shooter, battle royale, multiplayer game, free online game">
 <link rel="canonical" href="https://void-strikes-1.onrender.com/">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="VOID STRIKES 1">
-<meta property="og:title" content="VOID STRIKES 1 — Enter The Battle. Become The Legend.">
+<meta property="og:site_name" content="VOID STRIKES X">
+<meta property="og:title" content="VOID STRIKES X — No Mercy. No Limits. Only Survival.">
 <meta property="og:description" content="Free 3D shooter in your browser: Battle Royale, Team Deathmatch, Zombie Apocalypse, 8 operators, online squad rooms with invite links and quick match.">
 <meta property="og:url" content="https://void-strikes-1.onrender.com/">
 <meta property="og:image" content="https://void-strikes-1.onrender.com/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="VOID STRIKES 1 — Enter The Battle. Become The Legend.">
+<meta name="twitter:title" content="VOID STRIKES X — No Mercy. No Limits. Only Survival.">
 <meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 8 operators. Play instantly — no download.">
 <meta name="twitter:image" content="https://void-strikes-1.onrender.com/og.png">
-<link rel="stylesheet" href="css/style.css?v=1.7.0">
+<link rel="stylesheet" href="css/style.css?v=2.0.0">
 <script>
 /* Register the service worker IMMEDIATELY (not on window load) so Chrome
    Android sees an active worker with a fetch handler as early as possible
@@ -43,8 +43,8 @@ if ('serviceWorker' in navigator &&
 
 <!-- ===== Cinematic loading screen ===== -->
 <div id="loader">
-  <div class="loader-logo">VOID<span>STRIKES</span><em>1</em></div>
-  <div class="loader-tag">ENTER THE BATTLE. BECOME THE LEGEND.</div>
+  <div class="loader-logo">VOID<span>STRIKES</span><em>X</em></div>
+  <div class="loader-tag">NO MERCY. NO LIMITS. ONLY SURVIVAL.</div>
   <div class="loader-bar"><div id="loaderFill"></div></div>
   <div class="loader-status" id="loaderStatus">DEPLOYING TO THE VOID…</div>
 </div>
@@ -63,7 +63,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 <!-- ===== Lobby ===== -->
 <div id="lobby" class="hidden">
   <header class="topbar">
-    <div class="logo">VOID<span>STRIKES</span><em>1</em></div>
+    <div class="logo">VOID<span>STRIKES</span><em>X</em></div>
     <nav class="topnav">
       <button data-nav="modes" class="nav-btn active">PLAY</button>
       <button data-nav="characters" class="nav-btn">OPERATORS</button>
@@ -84,8 +84,8 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     <!-- PLAY / modes -->
     <section id="panel-modes" class="panel active">
       <div class="hero">
-        <h1>VOID STRIKES <span>1</span></h1>
-        <p class="tagline">ENTER THE BATTLE. BECOME THE LEGEND.</p>
+        <h1>VOID STRIKES <span>X</span></h1>
+        <p class="tagline">NO MERCY. NO LIMITS. ONLY SURVIVAL.</p>
         <button id="playNowBtn" class="play-now">▶ PLAY NOW</button>
         <p class="hero-sub" id="playNowSub">Battle Royale · 8 fighters · last one standing</p>
         <div class="online-pill hidden">● <span class="online-count">0 PLAYERS ONLINE NOW</span></div>
@@ -93,13 +93,19 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
           <button class="btn-ghost share-btn" data-share="copy">🔗 COPY GAME LINK</button>
           <button class="btn-ghost share-btn wa" data-share="whatsapp">💬 WHATSAPP SHARE</button>
           <button class="btn-ghost share-btn" data-share="native">📤 SHARE</button>
-          <button class="btn-ghost share-btn install-btn" type="button">📱 INSTALL VOID STRIKES APP</button>
+          <button class="btn-ghost share-btn install-btn" type="button">📱 INSTALL VOID STRIKES X APP</button>
         </div>
       </div>
 
       <div class="stats-strip" id="statsStrip"></div>
 
       <h2 class="section-title">GAME MODES</h2>
+      <div class="br-team-row" id="brTeamRow" role="group" aria-label="Battle Royale team size">
+        <span>BATTLE ROYALE</span>
+        <button type="button" data-br-team="solo">SOLO</button>
+        <button type="button" data-br-team="duo">DUO</button>
+        <button type="button" data-br-team="squad">SQUAD</button>
+      </div>
       <div class="mode-grid" id="modeGrid"></div>
 
       <h2 class="section-title">BATTLE MAP</h2>
@@ -108,7 +114,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         <div class="map-info">
           <h3>VOID CITY — SECTOR 7</h3>
           <p>Ruined city blocks, crates and watchtowers. One map, built for every mode.
-             Advanced maps arrive in v2.0.</p>
+             Parachute in Solo, Duo or Squad — last team standing wins.</p>
           <div class="map-tags"><span>100 × 100</span><span>URBAN</span><span>ALL MODES</span></div>
         </div>
       </div>
@@ -296,7 +302,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         </label>
         <label class="check"><input type="checkbox" id="setLeftHand"> Left-hand mode (joystick right, buttons left)</label>
         <label class="check"><input type="checkbox" id="setMute"> Mute all sound</label>
-        <button class="btn-ghost install-btn" type="button">📱 INSTALL VOID STRIKES APP</button>
+        <button class="btn-ghost install-btn" type="button">📱 INSTALL VOID STRIKES X APP</button>
         <p class="install-note">Install on your phone home screen — full-screen app, same game, works offline for single-player modes.</p>
         <button id="resetStatsBtn" class="btn-ghost danger">RESET PROFILE &amp; STATS</button>
       </div>
@@ -316,14 +322,14 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     </section>
   </main>
 
-  <footer>VOID STRIKES 1 · v1.7.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+  <footer>VOID STRIKES X · v2.0.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
 </div>
 
 <!-- ===== Install instructions (iOS / no install prompt) ===== -->
 <div id="installModal" class="install-modal hidden" role="dialog" aria-modal="true" aria-labelledby="installTitle">
   <div class="install-card">
-    <img class="install-logo" src="/icons/icon-192.png" alt="VOID STRIKES 1 logo" width="84" height="84">
-    <h2 id="installTitle">INSTALL VOID STRIKES 1</h2>
+    <img class="install-logo" src="/icons/icon-192.png" alt="VOID STRIKES X logo" width="84" height="84">
+    <h2 id="installTitle">INSTALL VOID STRIKES X</h2>
     <div id="installSteps" class="install-steps"></div>
     <button id="installCloseBtn" class="btn-primary big" type="button">GOT IT</button>
   </div>
@@ -352,6 +358,9 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     <canvas id="minimap" width="132" height="132"></canvas>
     <div id="killFeed"></div>
     <div id="banner" class="hidden"></div>
+    <div id="dropHud" class="hidden"><b id="dropAlt">85m</b><span id="dropSpeed">0 km/h</span><small id="dropHint">SPACE deploy parachute · SHIFT dive · F fast-drop</small></div>
+    <div id="squadHud" class="hidden"></div>
+    <div id="reviveHud" class="hidden"><span id="reviveText">Hold E to revive</span><div class="revive-bar"><div id="reviveFill"></div></div></div>
 
     <div class="hud-bottom-left">
       <div id="hudName">PLAYER</div>
@@ -385,6 +394,8 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
       <button id="btnGrenade" class="tbtn grenade">💣</button>
       <button id="btnAbility" class="tbtn ability">ABILITY</button>
       <button id="btnEmote" class="tbtn">EMOTE</button>
+      <button id="btnDeploy" class="tbtn deploy hidden">🪂 DEPLOY</button>
+      <button id="btnRevive" class="tbtn revive hidden">✚ REVIVE</button>
     </div>
   </div>
 
@@ -414,10 +425,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
-<script src="js/audio.js?v=1.7.0"></script>
-<script src="js/characters.js?v=1.7.0"></script>
-<script src="js/game.js?v=1.7.0"></script>
-<script src="js/app.js?v=1.7.0"></script>
+<script src="js/audio.js?v=2.0.0"></script>
+<script src="js/characters.js?v=2.0.0"></script>
+<script src="js/game.js?v=2.0.0"></script>
+<script src="js/app.js?v=2.0.0"></script>
 <!-- Optional GLB preview hook: if models/<operator-id>.glb exists on the
      server it is loaded for the selection preview; otherwise the original
      procedural model is used. Failure here never breaks the game. -->

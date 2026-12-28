@@ -1,4 +1,4 @@
-/* VOID STRIKES 1 — lobby, profile, character selection/customization,
+/* VOID STRIKES X — lobby, profile, character selection/customization,
    settings, multiplayer client (v1.7 smooth-60fps) */
 (function () {
   'use strict';
@@ -6,7 +6,7 @@
 
   var MODES = [
     { id: 'br', icon: '🪂', name: 'BATTLE ROYALE', players: '8 FIGHTERS',
-      desc: 'Drop into VOID CITY with 7 enemy fighters. The red zone keeps shrinking — last one standing wins.' },
+      desc: 'Parachute into VOID CITY in Solo, Duo or Squad. Revive teammates, survive the shrinking zone — last team standing wins.' },
     { id: 'tdm', icon: '⚔️', name: 'TEAM DEATHMATCH', players: '4 VS 4',
       desc: 'You and 3 ally bots against 4 enemies. Respawn and fight — first squad to 10 eliminations wins.' },
     { id: 'survival', icon: '🌊', name: 'SOLO SURVIVAL', players: '1 VS WAVES',
@@ -33,7 +33,7 @@
     } catch (e) { return Object.assign({}, fallback); }
   }
   var profile = load('vs1_profile', { name: 'PLAYER', xp: 0, kills: 0, matches: 0, wins: 0,
-    character: 'raven', weapon: 'ar', mode: 'br', coins: 600, unlocked: ['raven'], custom: {}, mastery: {} });
+    character: 'raven', weapon: 'ar', mode: 'br', brTeam: 'solo', coins: 600, unlocked: ['raven'], custom: {}, mastery: {} });
   var settings = load('vs1_settings', { sensitivity: 1, music: 35, sfx: 80,
     quality: 'medium', graphics: 'auto', fpsTarget: 60, resolution: 100,
     invertY: false, mute: false,
@@ -93,7 +93,7 @@
       '<div class="stat-box"><b>' + profile.xp + ' XP</b><span>NEXT LEVEL</span>' +
       '<div class="xp-bar"><div style="width:' + ((profile.xp % 500) / 5) + '%"></div></div></div>';
     var mode = MODES.filter(function (m) { return m.id === profile.mode; })[0] || MODES[0];
-    $('playNowSub').textContent = mode.name + ' · ' + mode.players.toLowerCase() + ' · as ' + character().name;
+    $('playNowSub').textContent = mode.name + (mode.id === 'br' ? ' ' + (profile.brTeam || 'solo').toUpperCase() : '') + ' · ' + mode.players.toLowerCase() + ' · as ' + character().name;
   }
   function barsHtml(bars) {
     return bars.map(function (b) {
@@ -113,6 +113,15 @@
       '<rect x="46" y="74" width="14" height="42" fill="#232329"/></svg>';
   }
   function renderCards() {
+    if (!profile.brTeam) profile.brTeam = 'solo';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-br-team]'), function (el) {
+      el.classList.toggle('active', el.getAttribute('data-br-team') === profile.brTeam);
+      el.onclick = function () {
+        profile.brTeam = el.getAttribute('data-br-team'); profile.mode = 'br';
+        saveProfile(); window.VSAudio.unlock(); window.VSAudio.click();
+        renderCards(); renderProfile();
+      };
+    });
     $('modeGrid').innerHTML = MODES.map(function (m) {
       return '<button class="mode-card' + (profile.mode === m.id ? ' selected' : '') + '" data-mode="' + m.id + '">' +
         '<div class="mode-icon">' + m.icon + '</div><h3>' + m.name + '</h3><p>' + m.desc + '</p>' +
@@ -362,9 +371,9 @@
       settings.leftHand = $('setLeftHand').checked; saveSettings(); applyTouchSettings();
     });
     $('resetStatsBtn').addEventListener('click', function () {
-      if (!confirm('Reset your VOID STRIKES 1 profile, stats and selections?')) return;
+      if (!confirm('Reset your VOID STRIKES X profile, stats and selections?')) return;
       profile = { name: 'PLAYER', xp: 0, kills: 0, matches: 0, wins: 0,
-                  character: 'raven', weapon: 'ar', mode: 'br',
+                  character: 'raven', weapon: 'ar', mode: 'br', brTeam: 'solo',
                   coins: 600, unlocked: ['raven'], custom: {}, mastery: {} };
       viewIndex = CHARACTERS.findIndex(function (c) { return c.id === 'raven'; });
       saveProfile(); $('setName').value = profile.name;
@@ -386,12 +395,13 @@
     $('lobby').classList.add('hidden');
     $('gameWrap').classList.remove('hidden');
     $('touchControls').classList.toggle('hidden', !window.VSGame.isTouch());
-    var modeLabel = mode === 'multiplayer' ? 'ONLINE — SQUAD ROOM' :
+    var modeLabel = mode === 'br' ? 'BATTLE ROYALE — ' + (profile.brTeam || 'solo').toUpperCase() : mode === 'multiplayer' ? 'ONLINE — SQUAD ROOM' :
       (MODES.filter(function (m) { return m.id === mode; })[0] || {}).name;
     var opts = {
       playerName: profile.name, character: character(),
       customization: customFor(profile.character),
-      startWeapon: profile.weapon, settings: settings, modeLabel: modeLabel
+      startWeapon: profile.weapon, settings: settings, modeLabel: modeLabel,
+      brTeam: profile.brTeam || 'solo'
     };
     if (mode === 'multiplayer') {
       var me = mp.players.get(mp.myId);
@@ -448,7 +458,7 @@
   /* ---------- v1.3 public share / invite / online count ---------- */
   var GAME_URL = (location.protocol === 'http:' || location.protocol === 'https:')
     ? location.origin + '/' : 'https://void-strikes-1.onrender.com/';
-  var SHARE_TEXT = '🔥 VOID STRIKES 1 — free 3D shooter in your browser! Battle Royale, online rooms, 8 operators. ENTER THE BATTLE. BECOME THE LEGEND. Play: ' + GAME_URL;
+  var SHARE_TEXT = '🔥 VOID STRIKES X — free 3D shooter in your browser! Battle Royale, online rooms, 8 operators. NO MERCY. NO LIMITS. ONLY SURVIVAL. Play: ' + GAME_URL;
   function copyText(text, btn, doneLabel) {
     function done() {
       if (!btn) return;
@@ -476,7 +486,7 @@
       if (kind === 'copy') copyText(GAME_URL, btn, 'LINK COPIED ✓');
       else if (kind === 'whatsapp') whatsappShare(SHARE_TEXT);
       else if (navigator.share) {
-        navigator.share({ title: 'VOID STRIKES 1', text: SHARE_TEXT, url: GAME_URL }).catch(function () {});
+        navigator.share({ title: 'VOID STRIKES X', text: SHARE_TEXT, url: GAME_URL }).catch(function () {});
       } else copyText(SHARE_TEXT, btn, 'COPIED — PASTE ANYWHERE ✓');
     });
   });
@@ -486,7 +496,7 @@
   });
   $('mpInviteWaBtn').addEventListener('click', function () {
     if (!mp.code) return;
-    whatsappShare('⚔ Join my VOID STRIKES 1 room ' + mp.code + '! Tap to join instantly: ' + inviteLink());
+    whatsappShare('⚔ Join my VOID STRIKES X room ' + mp.code + '! Tap to join instantly: ' + inviteLink());
   });
   function pollOnlineCount() {
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
@@ -551,10 +561,10 @@
     var hint = document.createElement('div');
     hint.id = 'rotateHint';
     hint.className = 'rotate-hint hidden';
-    hint.innerHTML = '<img src="/icons/icon-192.png" alt="VOID STRIKES 1" width="96" height="96">' +
+    hint.innerHTML = '<img src="/icons/icon-192.png" alt="VOID STRIKES X" width="96" height="96">' +
       '<div class="rotate-phone">📱</div>' +
       '<h2>ROTATE YOUR PHONE</h2>' +
-      '<p>VOID STRIKES 1 plays in <b>landscape</b>, like a real battle game.</p>' +
+      '<p>VOID STRIKES X plays in <b>landscape</b>, like a real battle game.</p>' +
       '<button type="button" class="rotate-dismiss">Continue in portrait</button>';
     document.body.appendChild(hint);
     hint.querySelector('.rotate-dismiss').addEventListener('click', function () {
@@ -587,18 +597,18 @@
     if (location.protocol !== 'http:' && location.protocol !== 'https:') {
       return 'You are playing the one-file version. To install the app, open the live game on your phone:<br><br>' +
         '<a href="https://void-strikes-1.onrender.com/" target="_blank" rel="noopener">void-strikes-1.onrender.com</a><br><br>' +
-        'Then tap <b>📱 INSTALL VOID STRIKES APP</b> there.';
+        'Then tap <b>📱 INSTALL VOID STRIKES X APP</b> there.';
     }
     if (info.ios) {
       return 'On iPhone / iPad (Safari):<br>' +
         '1. Tap the <b>Share</b> button ⬆️ at the bottom of Safari.<br>' +
         '2. Scroll down and tap <b>Add to Home Screen</b>.<br>' +
-        '3. Tap <b>Add</b> — VOID STRIKES 1 appears on your home screen like a real app.';
+        '3. Tap <b>Add</b> — VOID STRIKES X appears on your home screen like a real app.';
     }
     if (info.android && info.inApp) {
       return '⚠️ You opened the game <b>inside another app</b> (WhatsApp / Instagram / Facebook). ' +
         'Apps opened this way <b>cannot be installed</b>.<br><br>' +
-        'Tap below to open VOID STRIKES 1 in <b>Chrome</b>, then tap <b>📱 INSTALL VOID STRIKES APP</b>:' +
+        'Tap below to open VOID STRIKES X in <b>Chrome</b>, then tap <b>📱 INSTALL VOID STRIKES X APP</b>:' +
         '<br><br><a class="install-open-chrome" href="' + CHROME_INTENT + '">🌐 OPEN IN CHROME</a>' +
         '<br><br>Or copy this link and paste it in Chrome:<br><b>void-strikes-1.onrender.com</b>';
     }
@@ -606,7 +616,7 @@
       return 'On Android (Samsung Internet):<br>' +
         '1. Tap the <b>☰ menu</b> at the bottom of Samsung Internet.<br>' +
         '2. Tap <b>Add page to</b> → <b>Home screen</b>.<br>' +
-        '3. Tap <b>Add</b> — VOID STRIKES 1 appears on your home screen like a real app.<br><br>' +
+        '3. Tap <b>Add</b> — VOID STRIKES X appears on your home screen like a real app.<br><br>' +
         'Tip: in <b>Chrome</b> you get a one-tap install:<br><br>' +
         '<a class="install-open-chrome" href="' + CHROME_INTENT + '">🌐 OPEN IN CHROME</a>';
     }
@@ -614,7 +624,7 @@
       return 'On Android (Chrome):<br>' +
         '1. Tap the <b>⋮ menu</b> at the top-right of Chrome.<br>' +
         '2. Tap <b>Install app</b> (on some phones it says <b>Add to Home screen</b>).<br>' +
-        '3. Tap <b>Install</b> — VOID STRIKES 1 appears on your home screen like a real app.<br><br>' +
+        '3. Tap <b>Install</b> — VOID STRIKES X appears on your home screen like a real app.<br><br>' +
         'No <b>Install app</b> option? Wait a few seconds on this page, reload once, ' +
         'then check the ⋮ menu again. Make sure you opened the link in <b>Chrome</b>, ' +
         'not inside WhatsApp / Instagram.';
@@ -663,7 +673,7 @@
     var banner = document.createElement('div');
     banner.id = 'inAppBanner';
     banner.className = 'inapp-banner';
-    banner.innerHTML = '<span>📱 To <b>install the app</b>, open VOID STRIKES 1 in Chrome — ' +
+    banner.innerHTML = '<span>📱 To <b>install the app</b>, open VOID STRIKES X in Chrome — ' +
       'this in-app browser cannot install apps.</span>' +
       '<a class="inapp-open" href="' + CHROME_INTENT + '">OPEN IN CHROME</a>' +
       '<button type="button" class="inapp-close" aria-label="Dismiss">✕</button>';
@@ -719,7 +729,7 @@
       return;
     }
     if (mp.ws && mp.ws.readyState <= 1) { mpSend(firstMessage); return; }
-    mpStatus('Connecting to VOID STRIKES 1 server…');
+    mpStatus('Connecting to VOID STRIKES X server…');
     var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     mp.ws = new WebSocket(proto + '//' + location.host + '/ws');
     mp.ws.onopen = function () {

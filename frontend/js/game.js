@@ -1,4 +1,4 @@
-/* VOID STRIKES 1 — Three.js third-person shooter engine (v1.7 smooth-60fps mobile performance)
+/* VOID STRIKES X — Three.js third-person shooter engine (v2.0 Phase 1: parachute + Solo/Duo/Squad BR)
    All geometry is procedural (primitives). No copyrighted assets.
    Modes: br | tdm | survival | zombie | training | multiplayer        */
 (function () {
@@ -191,6 +191,38 @@
         gh = Math.max(gh, o[4]);
     }
     return gh;
+  }
+  /* ---- VOID STRIKES X BR teams (pure, unit-tested) ---- */
+  function brTeamPlan(kind) {
+    if (kind === 'duo') return { kind: 'duo', teamSize: 2, allies: 1, enemyTeams: 3, total: 8 };
+    if (kind === 'squad') return { kind: 'squad', teamSize: 4, allies: 3, enemyTeams: 1, total: 8 };
+    return { kind: 'solo', teamSize: 1, allies: 0, enemyTeams: 7, total: 8 };
+  }
+  function sameTeam(a, b) { return a != null && b != null && a === b; }
+  function zonePhase(radius) {
+    if (radius > 42) return { phase: 1, damage: 4, wait: 18 };
+    if (radius > 28) return { phase: 2, damage: 7, wait: 16 };
+    if (radius > 16) return { phase: 3, damage: 11, wait: 14 };
+    if (radius > 9) return { phase: 4, damage: 16, wait: 12 };
+    return { phase: 5, damage: 22, wait: 10 };
+  }
+  function makeCanopy(color) {
+    var g = new THREE.Group();
+    var dome = new THREE.Mesh(new THREE.SphereGeometry(2.15, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.48),
+      new THREE.MeshStandardMaterial({ color: color || 0xe10600, roughness: 0.72,
+        side: THREE.DoubleSide, emissive: 0x2a0200 }));
+    dome.scale.y = 0.48; dome.position.y = 3.15; g.add(dome);
+    var stripe = new THREE.Mesh(new THREE.TorusGeometry(2.12, 0.045, 6, 28),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    stripe.rotation.x = Math.PI / 2; stripe.position.y = 3.13; g.add(stripe);
+    var lineMat = new THREE.LineBasicMaterial({ color: 0xdddddd, transparent: true, opacity: 0.75 });
+    [[-1.9,0],[1.9,0],[0,-1.9],[0,1.9],[-1.35,-1.35],[1.35,1.35]].forEach(function (pt) {
+      var geo = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(pt[0], 3.12, pt[1]), new THREE.Vector3(0, 1.55, 0)]);
+      g.add(new THREE.Line(geo, lineMat));
+    });
+    g.visible = false;
+    return g;
   }
   /* ---- gyro aim (v1.5) ----
      DeviceOrientation euler (alpha/beta/gamma, degrees) -> world forward
@@ -497,17 +529,18 @@
     var ch = window.VSCharacters.byId(charId);
     var rig = makeRig(charId, opts.custom, opts.weapon || 'ar'); tagDetailMeshes(rig);
     var mesh = rig.group;
-    mesh.position.set(opts.x, 0, opts.z);
+    mesh.position.set(opts.x, opts.y || 0, opts.z);
     var hitbox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.05, 0.95),
       new THREE.MeshBasicMaterial({ visible: false }));
     hitbox.position.y = 1.02; mesh.add(hitbox);
     var hb = healthBarSprite(); mesh.add(hb.bg); mesh.add(hb.fg);
     if (opts.name) mesh.add(textSprite(opts.name, opts.team === 'ally' ? '#7dd7ff' : '#ffb3ad'));
+    var canopy = makeCanopy(opts.team === 'ally' ? 0x1769d6 : 0xe10600); mesh.add(canopy);
     scene.add(mesh);
     var hp = opts.hp || ch.hp;
     var bot = {
       id: opts.id || ('bot' + Math.random().toString(36).slice(2, 8)),
-      name: opts.name || ch.name, team: opts.team || 'enemy', kind: opts.kind || 'shooter',
+      name: opts.name || ch.name, team: opts.team || 'enemy', teamId: opts.teamId != null ? opts.teamId : (opts.team === 'ally' ? 0 : 1), kind: opts.kind || 'shooter',
       charId: charId, character: ch, rig: rig,
       mesh: mesh, hitbox: hitbox, hb: hb, hp: hp, maxHp: hp,
       speed: (opts.speed || rand(3.4, 4.4)) * (opts.kind === 'zombie' ? 1 : ch.speed),
@@ -518,7 +551,11 @@
       damage: opts.damage || 7, respawnTimer: 0,
       recoil: 0, flinch: 0, deadT: 0, movingNow: false, reloadAnimT: -1,
       vy: 0, airborne: false, jumpTimer: rand(2.5, 7), burstLeft: 0,
-      reactT: 0, hadLos: false, grenadeCd: rand(7, 14)
+      reactT: 0, hadLos: false, grenadeCd: rand(7, 14),
+      downed: false, bleedT: 0, downedHp: 50, reviveT: 0, reviving: null,
+      dropping: !!opts.dropping, chute: false, dropVx: 0, dropVz: 0,
+      landX: opts.landX != null ? opts.landX : opts.x,
+      landZ: opts.landZ != null ? opts.landZ : opts.z, canopy: canopy
     };
     hitbox.userData.bot = bot;
     S.bots.push(bot);
@@ -643,7 +680,14 @@
   }
   function objectiveText() {
     var m = S.mode;
-    if (m === 'br') return 'Alive: ' + (S.bots.filter(function (b) { return b.alive; }).length + (S.player.alive ? 1 : 0)) + ' · Zone ' + Math.round(S.zone.radius) + 'm';
+    if (m === 'br') {
+      var teams = {};
+      if (S.player.alive || S.player.downed) teams[0] = 1;
+      S.bots.forEach(function (b) { if (b.alive) teams[b.teamId] = 1; });
+      return (S.brTeam || 'solo').toUpperCase() + ' · Teams ' + Object.keys(teams).length +
+        ' · Alive ' + (S.bots.filter(function (b) { return b.alive; }).length + (S.player.alive ? 1 : 0)) +
+        ' · Zone P' + zonePhase(S.zone.radius).phase + ' ' + Math.round(S.zone.radius) + 'm';
+    }
     if (m === 'tdm') return 'Your team ' + S.teamScore + ' — ' + S.enemyScore + ' Enemy · First to 10';
     if (m === 'survival' || m === 'zombie') return 'Wave ' + S.wave + ' / 5 · Enemies left: ' + S.bots.filter(function (b) { return b.alive; }).length;
     if (m === 'training') return 'Time ' + Math.ceil(S.timeLeft) + 's · Score ' + S.score;
@@ -661,6 +705,19 @@
     $('abilityHudKey').style.color = ready || S.abilityT > 0 ? '#ffd23f' : '#9a9aa3';
     var ah = $('abilityHud'); if (ah) ah.classList.toggle('ready', ready);
   }
+  function updateSquadHud() {
+    var el = $('squadHud'); if (!el) return;
+    var mates = S.mode === 'br' ? S.bots.filter(function (b) { return b.team === 'ally'; }) : [];
+    el.classList.toggle('hidden', !mates.length);
+    if (!mates.length) { el.innerHTML = ''; return; }
+    el.innerHTML = mates.map(function (b) {
+      var pct = b.downed ? Math.max(0, b.bleedT / 25 * 100) : clamp(b.hp / b.maxHp * 100, 0, 100);
+      var state = !b.alive ? 'ELIMINATED' : b.downed ? 'DOWNED ' + Math.ceil(b.bleedT) + 's' :
+        b.dropping ? 'DROPPING' : Math.ceil(b.hp) + ' HP';
+      return '<div class="squad-member' + (b.downed ? ' downed' : !b.alive ? ' dead' : '') + '">' +
+        esc(b.name) + ' · ' + state + '<div class="sm-bar"><div class="sm-fill" style="width:' + pct + '%"></div></div></div>';
+    }).join('');
+  }
   var lastHudAt = 0, hudDirty = false;
   function updateHUD(force) {
     /* v1.7: HUD DOM writes throttled to ~15Hz (was on every event/frame);
@@ -676,7 +733,7 @@
     $('reloadHint').classList.toggle('hidden', !(S.ammo[S.weapon] === 0 && !S.reloading));
     $('hudScore').textContent = S.mode === 'training' ? 'SCORE ' + S.score : 'KILLS ' + S.kills;
     $('hudObjective').textContent = objectiveText();
-    updateAbilityHud();
+    updateAbilityHud(); updateSquadHud();
     var gc = $('grenadeCount');
     if (gc) {
       gc.textContent = S.mode === 'multiplayer' ? '—' : S.grenades;
@@ -704,7 +761,7 @@
       if (!b.alive || b.team === 'target') return;
       if (b.team === 'enemy' && S.scanT <= 0 &&
           b.mesh.position.distanceTo(S.player.mesh.position) > (b.kind === 'zombie' ? 26 : 20)) return;
-      x.fillStyle = b.team === 'ally' ? '#4db8ff' : '#ff2a1f';
+      x.fillStyle = b.downed ? '#ffd23f' : b.team === 'ally' ? '#4db8ff' : '#ff2a1f';
       x.beginPath(); x.arc(toMap(b.mesh.position.x), toMap(b.mesh.position.z), 3, 0, 6.29); x.fill();
     });
     Object.keys(S.remotes).forEach(function (id) {
@@ -719,8 +776,32 @@
   }
 
   /* ---------------- combat ---------------- */
+  function livingTeammates(teamId, exceptBot) {
+    var n = 0;
+    if (teamId === 0 && S.player.alive && !S.player.downed) n++;
+    S.bots.forEach(function (b) {
+      if (b !== exceptBot && b.teamId === teamId && b.alive && !b.downed && !b.dropping) n++;
+    });
+    return n;
+  }
+  function reviveBot(bot, reviverName) {
+    if (!bot.alive || !bot.downed) return;
+    bot.downed = false; bot.bleedT = 0; bot.reviveT = 0;
+    bot.hp = Math.round(bot.maxHp * 0.45); bot.hb.fg.scale.x = 1.18 * 0.45;
+    feed('<b>' + esc(reviverName || 'TEAMMATE') + '</b> revived ' + esc(bot.name));
+    if (bot.team === 'ally') { banner('✚ ' + bot.name + ' IS BACK UP', 1600); window.VSAudio.revive(); }
+    updateHUD();
+  }
+  function revivePlayer(reviverName) {
+    var p = S.player;
+    if (!p.downed) return;
+    p.downed = false; p.alive = true; p.bleedT = 0; p.reviveT = 0;
+    p.hp = Math.round(p.maxHp * 0.45); S.playerDeadT = 0;
+    banner('✚ REVIVED BY ' + (reviverName || 'TEAMMATE'), 2000);
+    window.VSAudio.revive(); updateHUD();
+  }
   function damagePlayer(amount, sourceName, srcPos) {
-    if (!S.player.alive || S.mode === 'training' || S.mode === 'multiplayer') return;
+    if ((!S.player.alive && !S.player.downed) || S.mode === 'training' || S.mode === 'multiplayer' || S.drop.active) return;
     S.lastHurtAt = performance.now();
     amount *= (1 - (S.character.armor || 0));
     if (S.shield > 0) {
@@ -728,13 +809,30 @@
       S.shield -= absorbed; amount -= absorbed;
       if (amount <= 0) { updateHUD(); return; }
     }
+    if (S.player.downed) {
+      S.player.bleedT -= amount * 0.22; // finishing damage speeds bleed-out
+      window.VSAudio.hurt(); haptic(30); damageDirection(srcPos);
+      if (S.player.bleedT <= 0) {
+        S.player.downed = false; S.deaths++;
+        endMatch(false, sourceName ? 'Finished by ' + sourceName : 'You bled out');
+      }
+      updateHUD(); return;
+    }
     S.player.hp -= amount;
     window.VSAudio.hurt(); haptic(35); damageDirection(srcPos);
     var f = $('damageFlash'); f.style.opacity = '1';
     setTimeout(function () { f.style.opacity = '0'; }, 130);
     if (S.player.hp <= 0) {
-      S.player.hp = 0; S.player.alive = false; S.deaths++; S.playerDeadT = 0;
+      S.player.hp = 0; S.playerDeadT = 0;
       burst(S.player.mesh.position.clone().setY(1.2), 0xe10600, 36);
+      if (S.mode === 'br' && livingTeammates(0, null) > 0) {
+        S.player.alive = false; S.player.downed = true; S.player.bleedT = 25;
+        firing = false; window.VSAudio.downed(); haptic(80);
+        banner('⚠ YOU ARE DOWN — TEAMMATE COMING', 2600);
+        feed('<b>' + esc(sourceName || 'ENEMY') + '</b> downed YOU');
+        updateHUD(); return;
+      }
+      S.player.alive = false; S.deaths++;
       window.VSAudio.explosion();
       if (S.mode === 'tdm') {
         S.enemyScore++; feed('<b>' + esc(sourceName || 'ENEMY') + '</b> eliminated YOU');
@@ -747,7 +845,7 @@
     updateHUD();
   }
   function killBot(bot, byPlayer, killerName) {
-    bot.alive = false; bot.hp = 0; bot.deadT = 0;
+    bot.alive = false; bot.downed = false; bot.bleedT = 0; bot.hp = 0; bot.deadT = 0; if (bot.canopy) bot.canopy.visible = false;
     burst(bot.mesh.position.clone().setY(1.2), bot.kind === 'zombie' ? 0x59d13d : 0xe10600, 34);
     if (byPlayer) { S.kills++; window.VSAudio.kill(); hitmarker(true); haptic(30);
       dmgNumber('☠ ELIMINATED', 'kill'); }
@@ -768,7 +866,14 @@
     updateHUD();
   }
   function damageBot(bot, amount, byPlayer, killerName, headshot) {
-    if (!bot.alive) return;
+    if (!bot.alive || bot.dropping) return;
+    if (byPlayer && bot.team === 'ally') return; // no friendly fire
+    if (bot.downed) {
+      bot.downedHp -= amount; bot.flinch = 1;
+      if (byPlayer) { window.VSAudio.hit(); hitmarker(false); dmgNumber(String(Math.round(amount)), ''); }
+      if (bot.downedHp <= 0) killBot(bot, byPlayer, killerName);
+      updateHUD(); return;
+    }
     bot.hp -= amount; bot.flinch = 1;
     bot.hb.fg.scale.x = 1.18 * clamp(bot.hp / bot.maxHp, 0, 1);
     if (byPlayer) {
@@ -777,12 +882,25 @@
       dmgNumber(String(Math.round(amount)), headshot ? 'head' : '');
       if (S.mode === 'training') S.score += 10;
     }
-    if (bot.hp <= 0) killBot(bot, byPlayer, killerName);
+    if (bot.hp <= 0) {
+      if (S.mode === 'br' && livingTeammates(bot.teamId, bot) > 0) {
+        bot.hp = 0; bot.downed = true; bot.bleedT = 25; bot.downedHp = 50; bot.reviveT = 0;
+        feed('<b>' + esc(killerName || S.playerName) + '</b> downed ' + esc(bot.name));
+        if (byPlayer) { window.VSAudio.kill(); hitmarker(true); dmgNumber('⬇ DOWNED', 'kill'); }
+        if (bot.team === 'ally') banner('⚠ ' + bot.name + ' IS DOWN — HOLD E NEAR THEM', 2400);
+        checkBrEnd();
+      } else killBot(bot, byPlayer, killerName);
+    }
     updateHUD();
   }
   function checkBrEnd() {
-    if (S.bots.filter(function (b) { return b.alive; }).length === 0 && S.player.alive)
-      endMatch(true, 'Last fighter standing in the VOID');
+    if (S.mode !== 'br' || S.ended) return;
+    var enemyAlive = S.bots.some(function (b) { return b.alive && b.teamId !== 0; });
+    var ownAlive = (S.player.alive || S.player.downed) ||
+      S.bots.some(function (b) { return b.alive && b.teamId === 0; });
+    if (!enemyAlive && ownAlive)
+      endMatch(true, (S.brTeam || 'solo').toUpperCase() + ' — last team standing. NO MERCY.');
+    else if (!ownAlive) endMatch(false, 'Your team was eliminated');
   }
   function checkTdmEnd() {
     if (S.teamScore >= 10) endMatch(true, 'Your squad reached 10 eliminations first');
@@ -850,7 +968,7 @@
     });
   }
   function throwGrenade(fromBot) {
-    if (!S || !S.running || S.paused || S.ended) return;
+    if (!S || !S.running || S.paused || S.ended || (!fromBot && S.drop.active)) return;
     if (S.mode === 'multiplayer') {
       if (!fromBot) feed('Grenades are single-player (server owns online damage)');
       return;
@@ -991,7 +1109,7 @@
 
   function reload() {
     var w = WEAPONS[S.weapon];
-    if (S.reloading || S.ammo[S.weapon] === w.mag || !S.player.alive) return;
+    if (S.reloading || S.ammo[S.weapon] === w.mag || !S.player.alive || S.drop.active) return;
     var dur = w.reload * (S.character.reload || 1) *
       (S.character.id === 'blaze' && S.abilityT > 0 ? 0.6 : 1);
     S.reloading = true; S.reloadStart = performance.now(); S.reloadDur = dur;
@@ -1003,8 +1121,8 @@
     }, dur);
   }
   function switchWeapon(id) {
-    if (S.weapon === id || !WEAPONS[id] || S.switchT > 0) return;
-    S.weapon = id; S.reloading = false; S.switchT = 0.28; // raise/lower anim, can't fire
+    if (!S || S.weapon === id || !WEAPONS[id] || S.switchT > 0 || S.drop.active) return;
+    S.weapon = id; S.reloading = false; S.switchT = 0.38; S.recoil = 0.65; // raise/lower anim, can't fire
     if (S.player.rig) window.VSCharacters.setWeapon(S.player.rig, id, S.customization.weaponSkin);
     window.VSAudio.click(); updateHUD();
   }
@@ -1088,7 +1206,7 @@
   function shoot() {
     var now = performance.now(), w = WEAPONS[S.weapon];
     var interval = w.interval * (S.character.id === 'blaze' && S.abilityT > 0 ? 0.75 : 1);
-    if (!S.player.alive || S.paused || S.reloading || S.switchT > 0 || now - S.lastShot < interval) return;
+    if (!S.player.alive || S.drop.active || S.paused || S.reloading || S.switchT > 0 || now - S.lastShot < interval) return;
     if (S.ammo[S.weapon] <= 0) { reload(); return; }
     if (now - S.lastShot > 420) { S.shotIndex = 0; S.bloomRad = 0; } // burst reset: first-shot accuracy
     S.lastShot = now; S.ammo[S.weapon]--; S.shots++;
@@ -1128,7 +1246,7 @@
     var world = rayVsWorld(origin, dir, w.range, camToPlayer);
     var fighter = null;
     S.bots.forEach(function (b) {
-      if (!b.alive) return;
+      if (!b.alive || b.team === 'ally' || b.dropping) return;
       var h = rayVsFighter(origin, dir, w.range, b.mesh.position, b.yaw, false, 0);
       if (h && h.dist > camToPlayer && (!fighter || h.dist < fighter.dist))
         fighter = { bot: b, dist: h.dist, zone: h.zone, mult: h.mult, point: h.point };
@@ -1225,7 +1343,7 @@
         var world = rayVsWorld(prev, segDir, segLen, 0);
         var fighter = null;
         S.bots.forEach(function (b) {
-          if (!b.alive || dead) return;
+          if (!b.alive || dead || b.team === 'ally' || b.dropping) return;
           var h = segmentVsFighter(prev, pr.pos, b.mesh.position, b.yaw, false);
           if (h && (!fighter || h.dist < fighter.dist))
             fighter = { bot: b, dist: h.dist, zone: h.zone, mult: h.mult, point: h.point };
@@ -1301,13 +1419,16 @@
       return;
     }
     var state = bot.kind === 'target' ? 'idle' :
+      bot.downed ? 'downed' :
+      bot.reviving ? 'revive' :
+      bot.dropping ? (bot.chute ? 'canopy' : 'skydive') :
       bot.airborne ? 'jump' :
       bot.movingNow ? 'run' : 'idle';
     window.VSCharacters.animate(bot.rig, {
       state: state, airborne: !!bot.airborne,
       speed: bot.movingNow ? bot.speed : 0,
       phaseAdvance: bot.movingNow ? dt * bot.speed * 2.3 : 0,
-      aiming: bot.kind === 'shooter', recoil: bot.recoil + bot.flinch * 0.4,
+      aiming: bot.kind === 'shooter' && !bot.downed && !bot.dropping && !bot.reviving, recoil: bot.recoil + bot.flinch * 0.4,
       zombie: bot.kind === 'zombie'
     }, dt);
   }
@@ -1338,25 +1459,84 @@
       animateBot(bot, dt);
       return;
     }
-    // choose target
-    var targetPos = null, targetBot = null, best = 1e9;
-    if (bot.team === 'ally') {
+    /* parachute drop: steer to landing spot, canopy under 34m */
+    if (bot.dropping) {
+      var ddx = bot.landX - pos.x, ddz = bot.landZ - pos.z;
+      var dd = Math.hypot(ddx, ddz) || 0.001;
+      bot.yaw = Math.atan2(ddx, ddz); bot.mesh.rotation.y = bot.yaw;
+      if (!bot.chute && pos.y < 34) { bot.chute = true; if (bot.canopy) bot.canopy.visible = true; }
+      var fall = bot.chute ? 5.6 : 17;
+      var steer = bot.chute ? 6.5 : 10;
+      pos.x += (ddx / dd) * Math.min(steer, dd * 0.55) * dt;
+      pos.z += (ddz / dd) * Math.min(steer, dd * 0.55) * dt;
+      pos.y -= fall * dt;
+      collide(pos, 0.5, pos.y);
+      var lgh = groundHeightAt(pos.x, pos.z);
+      if (pos.y <= lgh) {
+        pos.y = lgh; bot.dropping = false; bot.chute = false;
+        if (bot.canopy) bot.canopy.visible = false;
+        burst(pos.clone().setY(pos.y + 0.15), 0x9a8a76, 8);
+      }
+      bot.movingNow = true; animateBot(bot, dt); return;
+    }
+    /* downed: bleed out unless a teammate revives */
+    if (bot.downed) {
+      bot.bleedT -= dt; bot.movingNow = false;
+      if (bot.bleedT <= 0) { killBot(bot, false, 'BLEED OUT'); return; }
+      animateBot(bot, dt); return;
+    }
+    /* revive a downed teammate (player included) before fighting */
+    var rescue = null, rescueDist = 1e9, rescuePlayer = false;
+    if (S.mode === 'br') {
+      if (bot.teamId === 0 && S.player.downed) {
+        rescueDist = pos.distanceTo(S.player.mesh.position); rescuePlayer = true;
+      }
       S.bots.forEach(function (b) {
-        if (b.team === 'enemy' && b.alive) {
-          var d = pos.distanceTo(b.mesh.position);
-          if (d < best) { best = d; targetBot = b; targetPos = b.mesh.position.clone().setY(b.mesh.position.y + 1.2); }
-        }
-      });
-    } else {
-      if (S.player.alive) { targetPos = S.player.mesh.position.clone().setY(S.player.mesh.position.y + 1.2); best = pos.distanceTo(S.player.mesh.position); }
-      S.bots.forEach(function (b) {
-        if (b.alive && b !== bot && (b.team === 'ally' || (S.mode === 'br' && b.team === 'enemy'))) {
-          var d = pos.distanceTo(b.mesh.position);
-          if (d < best) { best = d; targetBot = b; targetPos = b.mesh.position.clone().setY(1.2); }
+        if (b !== bot && b.alive && b.downed && b.teamId === bot.teamId) {
+          var rd = pos.distanceTo(b.mesh.position);
+          if (rd < rescueDist) { rescueDist = rd; rescue = b; rescuePlayer = false; }
         }
       });
     }
-    if (!targetPos) { animateBot(bot, dt); return; }
+    if (rescue || rescuePlayer) {
+      var rp = rescuePlayer ? S.player.mesh.position : rescue.mesh.position;
+      var rdx = rp.x - pos.x, rdz = rp.z - pos.z, rd2 = Math.hypot(rdx, rdz) || 0.001;
+      bot.yaw = Math.atan2(rdx, rdz); bot.mesh.rotation.y = bot.yaw;
+      if (rd2 > 2.1) {
+        bot.reviving = null;
+        pos.x += rdx / rd2 * bot.speed * 1.18 * dt;
+        pos.z += rdz / rd2 * bot.speed * 1.18 * dt;
+        collide(pos, 0.5, pos.y); bot.movingNow = true;
+      } else {
+        bot.reviving = rescuePlayer ? 'player' : rescue;
+        bot.reviveT += dt; bot.movingNow = false;
+        if (bot.reviveT >= 3) {
+          bot.reviveT = 0; bot.reviving = null;
+          if (rescuePlayer) revivePlayer(bot.name); else reviveBot(rescue, bot.name);
+        }
+      }
+      animateBot(bot, dt); return;
+    }
+    bot.reviving = null; bot.reviveT = 0;
+    // choose target: nearest living opponent from another team
+    var targetPos = null, targetBot = null, best = 1e9;
+    if (bot.teamId !== 0 && (S.player.alive || S.player.downed)) {
+      targetPos = S.player.mesh.position.clone().setY(S.player.mesh.position.y + 1.2);
+      best = pos.distanceTo(S.player.mesh.position);
+    }
+    S.bots.forEach(function (b) {
+      if (b.alive && b !== bot && !b.dropping && b.teamId !== bot.teamId &&
+          (S.mode === 'br' || b.team !== bot.team)) {
+        var d = pos.distanceTo(b.mesh.position);
+        if (d < best) { best = d; targetBot = b;
+          targetPos = b.mesh.position.clone().setY(b.mesh.position.y + 1.2); }
+      }
+    });
+    if (!targetPos) {
+      if (bot.team === 'ally' && S.player.alive) {
+        targetPos = S.player.mesh.position.clone().setY(1.2); best = pos.distanceTo(S.player.mesh.position);
+      } else { animateBot(bot, dt); return; }
+    }
     var dx = targetPos.x - pos.x, dz = targetPos.z - pos.z;
     var dist = Math.hypot(dx, dz) || 0.001;
     bot.yaw = Math.atan2(dx, dz);
@@ -1364,19 +1544,31 @@
 
     // movement goal
     var goalX = targetPos.x, goalZ = targetPos.z;
+    var followPlayer = false;
+    if (bot.team === 'ally' && S.mode === 'br') {
+      var pd0 = pos.distanceTo(S.player.mesh.position);
+      var foeNear = targetBot && best < 42;
+      if (!foeNear || pd0 > 26) {
+        followPlayer = true;
+        var slot = S.bots.filter(function (b) { return b.team === 'ally'; }).indexOf(bot);
+        var ang = S.yaw + Math.PI + (slot - 1) * 0.75;
+        goalX = S.player.mesh.position.x + Math.sin(ang) * 4.2;
+        goalZ = S.player.mesh.position.z + Math.cos(ang) * 4.2;
+      }
+    }
     if (S.mode === 'br') {
       var zd = Math.hypot(pos.x - S.zone.x, pos.z - S.zone.z);
       if (zd > S.zone.radius - 4) { goalX = S.zone.x; goalZ = S.zone.z; }
       // zone damage
       if (zd > S.zone.radius) {
         bot.zoneTick = (bot.zoneTick || 0) + dt;
-        if (bot.zoneTick > 1) { bot.zoneTick = 0; damageBot(bot, 6, false, 'THE ZONE'); if (!bot.alive) return; }
+        if (bot.zoneTick > 1) { bot.zoneTick = 0; damageBot(bot, zonePhase(S.zone.radius).damage, false, 'THE ZONE'); if (!bot.alive) return; }
       }
     }
     var desired = bot.kind === 'zombie' ? 1.35 : 16;
     var moveX = 0, moveZ = 0;
     var gdx = goalX - pos.x, gdz = goalZ - pos.z, gd = Math.hypot(gdx, gdz) || 0.001;
-    if (bot.kind === 'zombie' || dist > desired + 3 || (S.mode === 'br' && goalX === S.zone.x)) {
+    if (followPlayer || bot.kind === 'zombie' || dist > desired + 3 || (S.mode === 'br' && goalX === S.zone.x)) {
       moveX = gdx / gd; moveZ = gdz / gd;
     } else if (dist < desired - 6 && bot.kind !== 'zombie') {
       moveX = -dx / dist; moveZ = -dz / dist;
@@ -1423,7 +1615,7 @@
         else damagePlayer(bot.damage * diff().dmg, 'ZOMBIE', bot.mesh.position);
       }
     } else {
-      var los = dist < 52 && !losBlocked(pos.x, pos.z, targetPos.x, targetPos.z);
+      var los = !followPlayer && dist < 52 && !losBlocked(pos.x, pos.z, targetPos.x, targetPos.z) && (bot.team !== 'ally' || !!targetBot);
       if (los && !bot.hadLos) bot.reactT = diff().react * rand(0.75, 1.3); // reaction time
       bot.hadLos = los;
       if (bot.reactT > 0) bot.reactT -= dt;
@@ -1492,17 +1684,39 @@
   function setupMode() {
     var mode = S.mode, i;
     if (mode === 'br') {
-      for (i = 0; i < 7; i++) {
-        var sp = SPAWNS[(i + 1) % SPAWNS.length];
-        makeBot({ name: BOT_NAMES[i], team: 'enemy', kind: 'shooter',
-          speed: rand(3.5, 4.5), damage: 6.5, x: sp[0], z: sp[1] });
+      var plan = brTeamPlan(S.brTeam);
+      var nameI = 0;
+      var dropSpot = function (cx, cz) {
+        return [clamp(cx + rand(-7, 7), -ARENA + 3, ARENA - 3),
+                clamp(cz + rand(-7, 7), -ARENA + 3, ARENA - 3)];
+      };
+      // AI teammates drop near the player
+      for (i = 0; i < plan.allies; i++) {
+        var asp = dropSpot(S.player.mesh.position.x, S.player.mesh.position.z);
+        makeBot({ name: 'ALLY-' + BOT_NAMES[nameI++], team: 'ally', teamId: 0, kind: 'shooter',
+          custom: { outfit: 'stealth', weaponSkin: 'frost' },
+          speed: rand(4.0, 4.7), damage: 7,
+          x: asp[0] + rand(-8, 8), z: asp[1] + rand(-8, 8), y: rand(76, 92),
+          landX: asp[0], landZ: asp[1], dropping: true });
       }
-      S.zone = { x: 0, z: 0, radius: 62, target: 62, timer: 18 };
+      // enemy teams scattered around the city
+      for (var t = 0; t < plan.enemyTeams; t++) {
+        var base = SPAWNS[(t + 1) % SPAWNS.length];
+        for (var m = 0; m < plan.teamSize; m++) {
+          var esp = dropSpot(base[0], base[1]);
+          makeBot({ name: BOT_NAMES[nameI++ % BOT_NAMES.length], team: 'enemy',
+            teamId: t + 1, kind: 'shooter',
+            speed: rand(3.5, 4.5), damage: 6.5,
+            x: esp[0] + rand(-9, 9), z: esp[1] + rand(-9, 9), y: rand(72, 96),
+            landX: esp[0], landZ: esp[1], dropping: true });
+        }
+      }
+      S.zone = { x: 0, z: 0, radius: 62, target: 62, timer: 20, phase: 1 };
       var wall = new THREE.Mesh(
         new THREE.CylinderGeometry(1, 1, 26, 48, 1, true),
         new THREE.MeshBasicMaterial({ color: 0xe10600, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
       wall.position.y = 13; scene.add(wall); S.zoneWall = wall;
-      banner('BATTLE ROYALE — 8 FIGHTERS', 2400);
+      banner('🪂 BATTLE ROYALE ' + plan.kind.toUpperCase() + ' — DROP!', 2600);
     } else if (mode === 'tdm') {
       for (i = 0; i < 3; i++)
         makeBot({ name: 'ALLY-' + BOT_NAMES[i], team: 'ally', kind: 'shooter',
@@ -1530,7 +1744,8 @@
     stopLoop();
     var character = opts.character;
     S = {
-      mode: mode, running: true, paused: false, ended: false,
+      mode: mode, brTeam: opts.brTeam || 'solo', running: true, paused: false, ended: false,
+      drop: { active: false, chute: false, vy: 0, vx: 0, vz: 0, flare: false }, reviveHold: false,
       settings: opts.settings, playerName: opts.playerName || 'PLAYER',
       mp: opts.mp || null, bots: [], remotes: {}, effects: [],
       weapon: opts.startWeapon || 'ar',
@@ -1552,7 +1767,7 @@
       grenades: 2, grenadeProjectiles: [], barrels: [], pickups: [], casings: [],
       lastHurtAt: 0, fpsEma: 60, frameMsEma: 16.7, fpsT: 0, qualT: 0, qualStep: 0, flashT: 0,
       dynScale: 1, lastFrameAt: 0, frameAcc: 0,
-      player: { hp: mode === 'multiplayer' ? 100 : character.hp,
+      player: { downed: false, bleedT: 0, reviveT: 0, hp: mode === 'multiplayer' ? 100 : character.hp,
                 maxHp: mode === 'multiplayer' ? 100 : character.hp, alive: true,
                 speed: 6.2 * character.speed, mesh: null, rig: null }
     };
@@ -1586,6 +1801,12 @@
     mesh.add(textSprite(S.playerName, '#ffffff'));
     scene.add(mesh);
     S.player.mesh = mesh; S.player.rig = rig;
+    S.player.canopy = makeCanopy(0xe10600); mesh.add(S.player.canopy);
+    if (mode === 'br') {
+      mesh.position.y = 85;
+      S.drop.active = true; S.drop.chute = false; S.drop.vy = -6;
+      S.grounded = false; S.pitch = -0.28;
+    }
     S.yaw = Math.atan2(-spawn[0], -spawn[1]); // face arena centre
     S.muzzle = new THREE.PointLight(0xffa03d, 0, 14); scene.add(S.muzzle);
     S.flash = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffc46b,
@@ -1610,6 +1831,10 @@
       return '<span>' + (i + 1) + ' ' + WEAPONS[id].name.replace('VOID-', '') + '</span>';
     }).join('');
     $('killFeed').innerHTML = '';
+    var dh = $('dropHud'); if (dh) dh.classList.toggle('hidden', mode !== 'br');
+    var db = $('btnDeploy'); if (db) db.classList.toggle('hidden', mode !== 'br');
+    var sh = $('squadHud'); if (sh) sh.classList.add('hidden');
+    var rh = $('reviveHud'); if (rh) rh.classList.add('hidden');
     $('endScreen').classList.add('hidden');
     $('pauseMenu').classList.add('hidden');
     updateHUD(true); drawMinimap();
@@ -1708,9 +1933,9 @@
       if (S.slideT <= 0 || !S.grounded) S.sliding = false;
       else if (Math.random() < 0.55) burst(pos.clone().setY(pos.y + 0.12), 0x9a8a76, 2);
     }
-    S.crouching = p.alive && S.grounded && (crouchInput || S.sliding);
+    S.crouching = p.alive && S.grounded && !S.drop.active && (crouchInput || S.sliding);
     S.sprinting = wantSprint && !S.crouching && p.alive;
-    var speed = p.speed * (S.sprinting ? 1.45 : 1) * (aiming ? 0.55 : 1) *
+    var speed = S.drop.active ? (S.drop.chute ? 8.5 : 14) : p.downed ? 1.7 : p.speed * (S.sprinting ? 1.45 : 1) * (aiming ? 0.55 : 1) *
       (S.crouching && !S.sliding ? (S.character.id === 'shadow' ? 0.78 : 0.55) : 1) *
       (S.character.id === 'ghost' && S.abilityT > 0 ? 1.25 : 1) *
       (S.character.id === 'nova' && S.abilityT > 0 ? 1.20 : 1);
@@ -1718,19 +1943,19 @@
     var rx = -Math.cos(S.yaw), rz = Math.sin(S.yaw);
     var inLen = Math.hypot(fwd, strafe);
     var tx = 0, tz = 0;
-    if (p.alive && inLen > 0.03) {
+    if ((p.alive || p.downed) && inLen > 0.03) {
       var mag = Math.min(1, inLen);
       tx = (fx * fwd + rx * strafe) / (inLen || 1) * speed * mag;
       tz = (fz * fwd + rz * strafe) / (inLen || 1) * speed * mag;
       if (Math.abs(fwd) > 0.25 || Math.abs(strafe) > 0.25) S.emoteT = 0;
     }
-    if (!p.alive) { tx = 0; tz = 0; }
+    if (!p.alive && !p.downed) { tx = 0; tz = 0; }
     if (S.sliding) {
       var decay = Math.exp(-2.1 * dt); // slide friction, keeps direction
       S.vel.x *= decay; S.vel.z *= decay;
     } else {
       /* grounded: snappy accel + friction; air: weak control, momentum kept */
-      var rate = S.grounded ? (inLen > 0.03 ? 11 : 9) : 1.7;
+      var rate = S.drop.active ? 2.6 : S.grounded ? (inLen > 0.03 ? 11 : 9) : 1.7;
       var k = dampF(rate, dt);
       S.vel.x += (tx - S.vel.x) * k;
       S.vel.z += (tz - S.vel.z) * k;
@@ -1751,7 +1976,7 @@
     /* jump: buffer + coyote, variable height, crate-top landing */
     if (S.jumpBufferT > 0) S.jumpBufferT -= dt;
     if (S.grounded) S.coyoteT = 0.12; else if (S.coyoteT > 0) S.coyoteT -= dt;
-    if (p.alive && S.jumpBufferT > 0 && (S.grounded || S.coyoteT > 0)) {
+    if (p.alive && !S.drop.active && S.jumpBufferT > 0 && (S.grounded || S.coyoteT > 0)) {
       S.jumpBufferT = 0; S.coyoteT = 0;
       S.vy = 8.8; S.grounded = false; S.sliding = false;
       S.crouchToggle = false; S.emoteT = 0;
@@ -1759,7 +1984,24 @@
       burst(pos.clone().setY(pos.y + 0.1), 0x9a8a76, 6);
     }
     var gh = groundHeightAt(pos.x, pos.z);
-    if (!S.grounded) {
+    if (S.drop.active) {
+      var diving = !!(keys.ShiftLeft || keys.ShiftRight);
+      var targetVy = S.drop.chute ? (S.drop.flare ? -3.1 : -5.8) : (diving ? -30 : -17);
+      S.drop.vy += (targetVy - S.drop.vy) * dampF(S.drop.chute ? 2.2 : 1.4, dt);
+      if (!S.drop.chute && pos.y < 23) deployChute(); // safety auto-deploy
+      pos.y += S.drop.vy * dt;
+      window.VSAudio.wind(clamp(Math.abs(S.drop.vy) / 30, 0.12, 1));
+      if (pos.y <= gh) {
+        pos.y = gh; S.drop.active = false; S.drop.chute = false; S.drop.flare = false;
+        S.grounded = true; S.vy = 0; S.landDip = 0.22;
+        if (p.canopy) p.canopy.visible = false;
+        window.VSAudio.wind(0); window.VSAudio.land(false); haptic(35);
+        burst(pos.clone().setY(pos.y + 0.15), 0x9a8a76, 16);
+        banner('🪂 LANDED — NO MERCY. NO LIMITS. ONLY SURVIVAL.', 2200);
+        var dh2 = $('dropHud'); if (dh2) dh2.classList.add('hidden');
+        var db2 = $('btnDeploy'); if (db2) db2.classList.add('hidden');
+      }
+    } else if (!S.grounded) {
       var fallBefore = S.vy;
       S.vy -= 22 * dt; pos.y += S.vy * dt;
       if (S.vy <= 0 && pos.y <= gh) {
@@ -1781,6 +2023,36 @@
         p.hp < p.maxHp && performance.now() - S.lastHurtAt > 5000 && S.lastHurtAt > 0) {
       p.hp = Math.min(p.maxHp, p.hp + 9 * dt); S.regenNow = true;
     }
+    /* downed bleed-out + player reviving a teammate (hold E / REVIVE) */
+    if (p.downed) {
+      p.bleedT -= dt;
+      if (p.bleedT <= 0 && !S.ended) {
+        p.downed = false; S.deaths++;
+        endMatch(false, 'You bled out — squad eliminated');
+      }
+    }
+    var reviveTarget = null;
+    if (p.alive && !S.drop.active && S.mode === 'br') {
+      S.bots.forEach(function (b) {
+        if (b.alive && b.downed && b.teamId === 0 &&
+            b.mesh.position.distanceTo(pos) < 2.8) reviveTarget = b;
+      });
+    }
+    var reviveEl = $('reviveHud'), reviveBtn = $('btnRevive');
+    if (reviveBtn) reviveBtn.classList.toggle('hidden', !reviveTarget);
+    if (reviveTarget) {
+      var holding = !!(keys.KeyE || S.reviveHold);
+      if (holding) {
+        reviveTarget.reviveT += dt;
+        if (reviveTarget.reviveT >= 3) reviveBot(reviveTarget, S.playerName);
+      } else reviveTarget.reviveT = Math.max(0, reviveTarget.reviveT - dt * 1.5);
+      if (reviveEl) {
+        reviveEl.classList.remove('hidden');
+        $('reviveText').textContent = (holding ? 'REVIVING ' : 'Hold E to revive ') + reviveTarget.name;
+        $('reviveFill').style.width = clamp(reviveTarget.reviveT / 3 * 100, 0, 100) + '%';
+      }
+    } else if (reviveEl) reviveEl.classList.add('hidden');
+    S.revivingNow = !!(reviveTarget && (keys.KeyE || S.reviveHold));
     /* gyro pending deltas, smoothed + frame-rate independent */
     if (gyro.pendYaw || gyro.pendPitch) {
       var gk = dampF(20, dt);
@@ -1793,12 +2065,14 @@
     p.mesh.rotation.y = S.yaw;
     p.mesh.visible = true;
     S.recoil = Math.max(0, S.recoil - dt * 8);
-    if (!p.alive) {
+    if (p.downed) {
+      window.VSCharacters.animate(p.rig, { state: 'downed' }, dt);
+    } else if (!p.alive) {
       S.playerDeadT += dt;
       window.VSCharacters.animate(p.rig,
         { state: 'defeat', deadT: Math.min(1, S.playerDeadT / 0.9), baseY: pos.y }, dt);
     } else {
-      var pState = !S.grounded ? 'jump' :
+      var pState = S.drop.active ? (S.drop.chute ? 'canopy' : 'skydive') : S.revivingNow ? 'revive' : !S.grounded ? 'jump' :
         S.emoteT > 0 ? 'emote' :
         S.moveSpeedNow > p.speed * 1.25 ? 'sprint' :
         S.moveSpeedNow > p.speed * 0.72 ? 'run' :
@@ -1806,7 +2080,7 @@
       window.VSCharacters.animate(p.rig, {
         state: pState, speed: S.moveSpeedNow,
         phaseAdvance: S.moveSpeedNow > 0.4 ? dt * S.moveSpeedNow * 2.15 : 0,
-        aiming: aiming, recoil: Math.max(S.recoil, S.switchT > 0 ? Math.sin(S.switchT / 0.28 * Math.PI) * 0.8 : 0), crouch: S.crouching,
+        aiming: aiming, recoil: Math.max(S.recoil, S.switchT > 0 ? Math.sin(S.switchT / 0.38 * Math.PI) * 0.9 : 0), crouch: S.crouching,
         airborne: !S.grounded, emote: S.customization.emote,
         reloadT: S.reloading ? Math.min(1, (performance.now() - S.reloadStart) / S.reloadDur) : -1
       }, dt);
@@ -1829,9 +2103,9 @@
     }
     var camYaw = S.yaw + S.recoilYaw;
     var camPitch = clamp(S.pitch + S.recoilPitch, -1.25, 1.25);
-    var dist = 5.2 + (2.1 - 5.2) * S.adsAmt;
+    var dist = S.drop.active ? 8.6 : 5.2 + (2.1 - 5.2) * S.adsAmt;
     var bobAmt = S.grounded && !aiming ? clamp(S.moveSpeedNow / p.speed, 0, 1.5) : 0;
-    var headY = (S.sliding ? 0.95 : S.crouching ? 1.22 : 1.72) +
+    var headY = (p.downed ? 0.75 : S.sliding ? 0.95 : S.crouching ? 1.22 : 1.72) +
       Math.sin(S.bobPhase * 2) * 0.035 * bobAmt - S.landDip;
     if (!S._tmpHead) { S._tmpHead = new THREE.Vector3(); S._tmpOff = new THREE.Vector3();
       S._tmpRight = new THREE.Vector3(); S._tmpLook = new THREE.Vector3(); }
@@ -2011,15 +2285,17 @@
     }
 
     // mode timers
-    if (S.mode === 'br' && p.alive) {
+    if (S.mode === 'br' && (p.alive || p.downed)) {
       var z = S.zone;
-      z.timer -= dt;
-      if (z.timer <= 0 && z.target > 12) {
-        z.target = Math.max(12, z.target * 0.62);
-        z.x = clamp(z.x + rand(-10, 10), -24, 24);
-        z.z = clamp(z.z + rand(-10, 10), -24, 24);
-        z.timer = 20;
-        banner('⚠ ZONE SHRINKING', 2000);
+      if (!S.drop.active) z.timer -= dt;
+      if (z.timer <= 0 && z.target > 8) {
+        z.target = z.target > 42 ? 42 : z.target > 28 ? 28 : z.target > 16 ? 16 : 8;
+        z.phase = zonePhase(z.target).phase;
+        z.x = clamp(z.x + rand(-9, 9), -22, 22);
+        z.z = clamp(z.z + rand(-9, 9), -22, 22);
+        z.timer = zonePhase(z.target).wait;
+        banner('⚠ ZONE PHASE ' + z.phase + ' — SHRINKING', 2200);
+        window.VSAudio.grenadeWarn();
       }
       z.radius += (z.target - z.radius) * Math.min(1, dt * 0.12);
       if (S.zoneWall) {
@@ -2029,7 +2305,7 @@
       var pd = Math.hypot(pos.x - z.x, pos.z - z.z);
       if (pd > z.radius) {
         S.zoneTick = (S.zoneTick || 0) + dt;
-        if (S.zoneTick > 1) { S.zoneTick = 0; banner('GET INSIDE THE ZONE!', 900); damagePlayer(6, 'THE ZONE'); }
+        if (S.zoneTick > 1) { S.zoneTick = 0; banner('GET INSIDE THE ZONE!', 900); damagePlayer(zonePhase(z.radius).damage, 'THE ZONE'); }
       }
     }
     if ((S.mode === 'survival' || S.mode === 'zombie') && S.waveTimer > 0) {
@@ -2079,7 +2355,13 @@
       $('healthFill').style.width = clamp(p.hp / p.maxHp * 100, 0, 100) + '%';
       $('healthText').textContent = Math.max(0, Math.ceil(p.hp)) +
         (S.shield > 0 ? ' 🛡' + Math.ceil(S.shield) : '') + (S.regenNow ? ' +' : '');
-      updateCompass();
+      updateCompass(); updateSquadHud();
+      if (S.drop.active) {
+        var da = $('dropAlt'), ds = $('dropSpeed');
+        if (da) da.textContent = Math.max(0, Math.round(pos.y)) + 'm';
+        if (ds) ds.textContent = Math.round(Math.abs(S.drop.vy) * 3.6) + ' km/h' +
+          (S.drop.chute ? ' · CANOPY' : ' · FREEFALL');
+      }
       var lh = $('lowHp');
       if (lh) lh.style.opacity = p.alive && p.hp < p.maxHp * 0.35
         ? String(0.45 + 0.3 * Math.sin(performance.now() / 280)) : '0';
@@ -2116,7 +2398,10 @@
     document.addEventListener('keydown', function (e) {
       keys[e.code] = true;
       if (!S || !S.running) return;
-      if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) jump(); }
+      if (e.code === 'Space') { e.preventDefault();
+        if (S.drop.active) { if (!S.drop.chute) deployChute(); S.drop.flare = true; }
+        else if (!e.repeat) jump(); }
+      if (e.code === 'KeyF' && !e.repeat) fastDrop();
       if (e.code === 'KeyR') reload();
       if (e.code === 'KeyG' && !e.repeat) throwGrenade(null);
       if (e.code === 'KeyQ') activateAbility();
@@ -2129,7 +2414,7 @@
     });
     document.addEventListener('keyup', function (e) {
       keys[e.code] = false;
-      if (e.code === 'Space') jumpRelease(); // variable jump height
+      if (e.code === 'Space') { if (S && S.drop.active) S.drop.flare = false; else jumpRelease(); }
     });
 
     canvas.addEventListener('mousedown', function (e) {
@@ -2281,7 +2566,17 @@
     holdBtn('btnShoot', function () { firing = true; }, function () { firing = false; });
     holdBtn('btnAim', function () { aiming = !aiming; },
       function () { $('btnAim').classList.toggle('held', aiming); });
-    holdBtn('btnJump', function () { jump(); }, function () { jumpRelease(); });
+    holdBtn('btnJump', function () {
+      if (S && S.drop.active) { if (!S.drop.chute) deployChute(); S.drop.flare = true; }
+      else jump();
+    }, function () {
+      if (S && S.drop.active) S.drop.flare = false; else jumpRelease();
+    });
+    holdBtn('btnDeploy', function () {
+      if (S && S.drop.active) { if (!S.drop.chute) deployChute(); S.drop.flare = true; }
+    }, function () { if (S) S.drop.flare = false; });
+    holdBtn('btnRevive', function () { if (S) S.reviveHold = true; },
+      function () { if (S) S.reviveHold = false; });
     holdBtn('btnGrenade', function () { throwGrenade(null); });
     holdBtn('btnReload', function () { if (S) reload(); });
     holdBtn('btnWeapon', function () {
@@ -2351,6 +2646,21 @@
     S.yaw -= dx * sens;
     S.pitch = clamp(S.pitch + (S.settings.invertY ? dy : -dy) * sens, -1.15, 1.15);
   }
+  function deployChute() {
+    if (!S || !S.drop.active || S.drop.chute) return;
+    S.drop.chute = true; S.drop.vy = Math.max(S.drop.vy, -7);
+    if (S.player.canopy) S.player.canopy.visible = true;
+    window.VSAudio.deploy(); haptic(25);
+    banner('🪂 PARACHUTE DEPLOYED', 1300);
+    var b = $('btnDeploy'); if (b) b.textContent = '🪂 FLARE';
+    var h = $('dropHint'); if (h) h.textContent = 'Hold SPACE to flare · WASD / joystick steer · F fast-drop';
+  }
+  function fastDrop() {
+    if (!S || !S.drop.active) return;
+    var pos = S.player.mesh.position;
+    if (pos.y > 24) pos.y = 24; // skip the long fall
+    deployChute();
+  }
   function jump() {
     if (!S || !S.running || S.paused || !S.player.alive) return;
     S.jumpBufferT = 0.14; // fires on landing / within coyote window
@@ -2378,6 +2688,7 @@
   }
   function quit() {
     stopLoop();
+    if (window.VSAudio.wind) window.VSAudio.wind(0);
     if (document.pointerLockElement) document.exitPointerLock();
     var wasMp = S && S.mode === 'multiplayer';
     S = null; firing = false; aiming = false; keys = {}; joyVec = { x: 0, y: 0 };
@@ -2400,7 +2711,8 @@
              damageAtRange: damageAtRange, recoilOffset: recoilOffset,
              spreadAngle: spreadAngle, rayVsFighter: rayVsFighter,
              segmentVsFighter: segmentVsFighter, rayVsWorld: rayVsWorld,
-             segmentSegment: segmentSegment, hitZones: hitZones },
+             segmentSegment: segmentSegment, hitZones: hitZones,
+             brTeamPlan: brTeamPlan, zonePhase: zonePhase, sameTeam: sameTeam },
     requestLock: function () {
       if (!isTouch()) lockPointer(); else $('lockPrompt').classList.add('hidden');
     },

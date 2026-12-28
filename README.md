@@ -1,13 +1,13 @@
-# VOID STRIKES 1
+# VOID STRIKES X
 
-**ENTER THE BATTLE. BECOME THE LEGEND.**
+**NO MERCY. NO LIMITS. ONLY SURVIVAL.**
 
 A 3D third-person browser shooter — black, dark grey and red. Built with
 HTML/CSS/JavaScript, Three.js for 3D, and a Python WebSocket server for
 online rooms. Every visual and sound is procedural/synthesized: **no
 copyrighted assets**.
 
-> VOID STRIKES 1 is a completely separate project from CHAOS X — its own
+> VOID STRIKES X is a completely separate project from CHAOS X — its own
 > logo, website, server, files and identity.
 
 ## Run it locally
@@ -208,7 +208,9 @@ server-validated damage, cooldown + range rejection, and chat.
 | 1.2 | Premium Operators screen redesign: showcase, collection cards, rarity/biography/mastery, signature weapons, smoother models |
 | 1.2.1 | Operators visual polish: framing (full body + platform), darker cinematic lighting (ACES, no cone wash), deeper outfit/weapon colours (BLAZE EMBER), serious faces, slimmer proportions (this release) |
 | 1.3 | Public launch: quick match, invite links, share buttons, players-online, rematch |
-| 1.4 | Installable PWA app: VOID STRIKES 1 logo/icons, manifest, service worker (offline single-player), install button (this release) |
-| 1.5 | Online Battle Royale (zone + loot sync) |
-| 1.6 | Mobile support polish |
-| 2.0 | Advanced maps + vehicles |
+| 1.4 | Installable PWA app: VOID STRIKES X logo/icons, manifest, service worker (offline single-player), install button (this release) |
+| 1.5 | Proper game: gyro aim, jump/slide, grenades, barrels, pickups |
+| 1.6 | Mobile polish + shooting pipeline (ballistics, recoil, lag compensation) |
+| 1.7 | Smooth 60 FPS: dynamic resolution, graphics/FPS settings |
+| 2.0 | VOID STRIKES X: rebrand, parachute drop, Solo/Duo/Squad BR with revive, 5-phase zone (this release) |
+| Next | Vehicles, loot/inventory, ranked/leaderboard, online BR sync |

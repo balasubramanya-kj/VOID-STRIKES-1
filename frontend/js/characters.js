@@ -1,4 +1,4 @@
-/* VOID STRIKES 1 — operator roster, procedural 3D character models,
+/* VOID STRIKES X — operator roster, procedural 3D character models,
    customization and animation rig (v1.2 — redesigned Operators screen, smoother detailed rigs).
    All characters are ORIGINAL designs built in code from shaped Three.js
    parts (tapered cylinders, spheres, boxes, cones) with an articulated
@@ -564,7 +564,7 @@
      opts: { state, speed (m/s), aiming, recoil 0..1, reloadT 0..1 (-1 off),
              emote, emoteT 0..1, crouch bool, airborne bool, zombie bool,
              deadT 0..1 (fall progress), phaseAdvance (radians this frame) }
-     States: idle walk run sprint jump crouch shoot reload victory defeat emote */
+     States: idle walk run sprint jump crouch shoot reload victory defeat emote skydive canopy downed revive */
   function damp(cur, target, dt, rate) {
     return cur + (target - cur) * (1 - Math.exp(-dt * (rate || 11)));
   }
@@ -623,7 +623,29 @@
       }
       P.headX = -0.05;
     }
-    if (opts.airborne || state === 'jump') {
+    if (state === 'skydive') {
+      P.hipRotX = 1.15; P.torsoX = 0.55; P.headX = -0.55;
+      P.shLx = -0.5; P.shLz = 1.25; P.elLx = -0.9;
+      P.shRx = -0.5; P.shRz = -1.25; P.elRx = -0.9;
+      P.legLx = -0.35; P.legRx = 0.25; P.kneeL = 0.75; P.kneeR = 0.95;
+      P.legLz = 0.28; P.legRz = -0.28;
+    } else if (state === 'canopy') {
+      P.hipRotX = 0.18; P.torsoX = 0.08; P.headX = -0.12;
+      P.shLx = -2.75; P.shLz = 0.55; P.elLx = -0.25;
+      P.shRx = -2.75; P.shRz = -0.55; P.elRx = -0.25;
+      P.legLx = -0.18 + Math.sin(t * 1.6) * 0.08; P.legRx = 0.14 - Math.sin(t * 1.6) * 0.08;
+      P.kneeL = 0.35; P.kneeR = 0.42;
+    } else if (state === 'downed') {
+      P.hipY = rig.hipY * 0.34; P.hipRotX = 0.55; P.torsoX = 0.72; P.headX = 0.25;
+      P.shLx = -1.15 + Math.sin(t * 2.4) * 0.22; P.shLz = 0.5; P.elLx = -0.5;
+      P.shRx = -0.75 - Math.sin(t * 2.4) * 0.22; P.shRz = -0.65; P.elRx = -0.8;
+      P.legLx = -1.25; P.legRx = -0.75; P.kneeL = 1.75; P.kneeR = 1.35;
+    } else if (state === 'revive') {
+      P.hipY = rig.hipY * 0.58; P.torsoX = 0.62; P.headX = 0.18;
+      P.shLx = -1.35 + Math.sin(t * 7) * 0.07; P.elLx = -0.25;
+      P.shRx = -1.35 - Math.sin(t * 7) * 0.07; P.elRx = -0.25;
+      P.legLx = -1.2; P.legRx = 0.5; P.kneeL = 1.95; P.kneeR = 2.0;
+    } else if (opts.airborne || state === 'jump') {
       P.legLx = -0.55; P.legRx = 0.35; P.kneeL = 1.15; P.kneeR = 0.75;
       P.shLx = -0.7; P.shLz = 0.85; P.elLx = -0.4;
       P.shRx = -1.0; P.shRz = -0.55; P.torsoX = 0.16; P.headX = -0.08;
@@ -690,7 +712,7 @@
 
     /* apply with damping (legs follow phase directly for crisp steps) */
     var hips = rig.hips, torso = rig.torso, head = rig.head;
-    hips.position.y = damp(hips.position.y, P.hipY, dt, 14);
+    hips.position.y = damp(hips.position.y, P.hipY, dt, 12);
     hips.rotation.x = damp(hips.rotation.x, P.hipRotX, dt);
     hips.rotation.z = damp(hips.rotation.z, P.hipRotZ, dt);
     torso.rotation.x = damp(torso.rotation.x, P.torsoX, dt);

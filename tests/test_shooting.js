@@ -83,4 +83,17 @@ world = T.rayVsWorld({ x: 0, y: 2, z: 40 }, { x: 0, y: -1, z: 0 }, 95, 0);
 assert(world && world.obstacle === null && Math.abs(world.dist - 2) < 1e-9);
 console.log('PASS obstacle occlusion / penetration thickness / ground');
 
+// --- VOID STRIKES X BR team plans + zone phases ---
+let plan = T.brTeamPlan('solo');
+assert(plan.teamSize === 1 && plan.allies === 0 && plan.enemyTeams === 7 && plan.total === 8, JSON.stringify(plan));
+plan = T.brTeamPlan('duo');
+assert(plan.teamSize === 2 && plan.allies === 1 && plan.enemyTeams === 3 && plan.total === 8, JSON.stringify(plan));
+plan = T.brTeamPlan('squad');
+assert(plan.teamSize === 4 && plan.allies === 3 && plan.enemyTeams === 1 && plan.total === 8, JSON.stringify(plan));
+assert(T.brTeamPlan('bogus').kind === 'solo');
+assert(T.sameTeam(0, 0) && !T.sameTeam(0, 1) && !T.sameTeam(null, 0));
+assert(T.zonePhase(62).phase === 1 && T.zonePhase(42).phase === 2 &&
+       T.zonePhase(16).phase === 4 && T.zonePhase(8).damage > T.zonePhase(62).damage);
+console.log('PASS BR solo/duo/squad plans + zone phases');
+
 console.log('\nALL SHOOTING LOGIC TESTS PASSED');
