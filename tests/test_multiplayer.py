@@ -33,7 +33,7 @@ async def main():
     with urllib.request.urlopen(BASE + "/health", timeout=5) as r:
         health = json.loads(r.read())
         assert r.status == 200 and health["status"] == "ok", health
-        assert health["version"] == "2.2.0", health
+        assert health["version"] == "2.3.0", health
         print("PASS /health:", health)
     with urllib.request.urlopen(BASE + "/", timeout=5) as r:
         html = r.read().decode()
@@ -43,7 +43,7 @@ async def main():
     async with websockets.connect(WS) as a, websockets.connect(WS) as b:
         await a.send(json.dumps({"type": "create", "name": "ALPHA", "character": "nova",
                                  "custom": {"outfit": "arctic", "mask": "visor",
-                                            "weaponSkin": "gold", "emote": "dance",
+                                            "weaponSkin": "magma", "emote": "dance",
                                             "gloves": "HACKED"}}))
         created = await recv_type(a, {"created"})
         code, a_id = created["code"], created["playerId"]
@@ -63,7 +63,7 @@ async def main():
         alpha = [pl for pl in joined["players"] if pl["name"] == "ALPHA"][0]
         assert alpha["character"] == "nova", alpha
         assert alpha["custom"]["outfit"] == "arctic", alpha
-        assert alpha["custom"]["weaponSkin"] == "gold", alpha
+        assert alpha["custom"]["weaponSkin"] == "magma", alpha
         assert alpha["custom"]["gloves"] == "black", alpha  # "HACKED" rejected
         assert joined_evt["player"]["character"] == "titan", joined_evt
         assert joined_evt["player"]["custom"]["vest"] == "heavy", joined_evt
@@ -203,6 +203,41 @@ async def main():
             await recv_type(a, {"hit"})
             print("PASS thin-wall penetration at 55% damage:", hit["damage"])
 
+            # --- Phase 4 shotgun: 8 pellet claims in one burst all land,
+            # the 9th is pump-cooldown rejected. C is 15m away: each
+            # pellet ~5.7 dmg after falloff, x0.55 through the wall = ~3.1.
+            await asyncio.sleep(0.4)  # cross-weapon switch cooldown
+            for _ in range(8):
+                await a.send(json.dumps({"type": "shoot", "targetId": c_id,
+                                         "weapon": "shotgun",
+                                         "origin": [-20, 1.25, -4], "dir": [1, 0, 0],
+                                         "zone": "torso", "rewindMs": 0}))
+            pellet_hits = 0
+            for _ in range(8):
+                hit = await recv_type(c, {"hit", "shot_rejected"})
+                assert hit["type"] == "hit" and 2.8 < hit["damage"] < 3.4, hit
+                pellet_hits += 1
+            assert pellet_hits == 8
+            for _ in range(8):
+                await recv_type(a, {"hit"})  # drain shooter copies
+            await a.send(json.dumps({"type": "shoot", "targetId": c_id,
+                                     "weapon": "shotgun",
+                                     "origin": [-20, 1.25, -4], "dir": [1, 0, 0],
+                                     "zone": "torso", "rewindMs": 0}))
+            rejected = await recv_type(a, {"shot_rejected", "hit"})
+            assert rejected["type"] == "shot_rejected" and rejected["reason"] == "cooldown", rejected
+            print("PASS shotgun 8-pellet burst validated, 9th cooldown-rejected")
+
+            # --- Phase 4 DMR: 42 dmg semi-auto marksman hit
+            await asyncio.sleep(0.9)  # pump cooldown over
+            await a.send(json.dumps({"type": "shoot", "targetId": c_id,
+                                     "weapon": "dmr",
+                                     "origin": [-20, 1.25, -4], "dir": [1, 0, 0],
+                                     "zone": "torso", "rewindMs": 0}))
+            hit = await recv_type(c, {"hit", "shot_rejected", "death"})
+            assert hit["type"] == "hit" and abs(hit["damage"] - 23.1) < 0.2, hit  # 42 x 0.55 wall pen
+            print("PASS DMR server-validated hit, damage", hit["damage"])
+
     # --- Phase 3 leaderboard: standalone submit (no room), clamping ---
     async with websockets.connect(WS) as lb:
         await lb.send(json.dumps({"type": "submit_result", "name": "<b>HACK</b>X",
@@ -314,7 +349,7 @@ async def main():
         assert chat["channel"] == "all" and chat["text"] == "gg all", chat
         print("PASS all chat reaches enemy team")
 
-    print("\nALL MULTIPLAYER + PHASE 3 TESTS PASSED")
+    print("\nALL MULTIPLAYER + PHASE 3 + PHASE 4 TESTS PASSED")
 
 
 if __name__ == "__main__":

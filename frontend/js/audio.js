@@ -57,11 +57,21 @@
     },
     shoot: function (weapon) {
       if (weapon === 'sniper') { burst(0.35, 900, 0.9); tone(140, 0.25, 0.5, 'triangle', 45); }
+      else if (weapon === 'shotgun') { burst(0.30, 650, 1.0); tone(95, 0.30, 0.65, 'triangle', 40);
+        setTimeout(function () { burst(0.07, 1800, 0.30, 'bandpass'); }, 260); } // pump rack
+      else if (weapon === 'dmr') { burst(0.20, 1300, 0.75); tone(165, 0.18, 0.45, 'triangle', 55); }
       else if (weapon === 'smg') { burst(0.09, 2600, 0.45); }
       else { burst(0.14, 1800, 0.6); tone(180, 0.08, 0.25, 'triangle', 70); }
     },
     enemyShoot: function () { burst(0.1, 1100, 0.16); },
-    reload: function () {
+    reload: function (weapon) {
+      if (weapon === 'shotgun') { // shell-by-shell + pump
+        [0, 320, 640, 960].forEach(function (t) {
+          setTimeout(function () { tone(420, 0.05, 0.2, 'square'); }, t);
+        });
+        setTimeout(function () { burst(0.08, 1600, 0.35, 'bandpass'); }, 1500);
+        return;
+      }
       tone(320, 0.06, 0.2, 'square'); setTimeout(function () { tone(210, 0.06, 0.22, 'square'); }, 180);
       setTimeout(function () { tone(520, 0.07, 0.25, 'square'); }, 420);
     },

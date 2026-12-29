@@ -142,7 +142,12 @@
     crimson: { name: 'CRIMSON FANG', body: 0x401218, accent: 0x8f1d16, glow: 0xd81f14 },
     frost:   { name: 'FROSTBITE', body: 0x9fc6d8, accent: 0x2a7ab8, glow: 0x7dd7ff },
     toxic:   { name: 'TOXIC', body: 0x1e3310, accent: 0x59d13d, glow: 0x9dff57 },
-    carbon:  { name: 'CARBON', body: 0x1a1a1e, accent: 0x3a3a42, glow: 0xffffff }
+    carbon:  { name: 'CARBON', body: 0x1a1a1e, accent: 0x3a3a42, glow: 0xffffff },
+    /* Phase 4 coin-unlock skins (Armory) */
+    neon:    { name: 'NEON PULSE', body: 0x14142a, accent: 0xff2a9d, glow: 0x00e5ff, price: 350 },
+    magma:   { name: 'MAGMA CORE', body: 0x2a1008, accent: 0xff6a00, glow: 0xffb03d, price: 500 },
+    royalvoid:{ name: 'ROYAL VOID', body: 0x2a1a4a, accent: 0x9a5cff, glow: 0xd0a8ff, price: 650 },
+    spectre: { name: 'SPECTRE', body: 0xd8dce2, accent: 0x8a94a6, glow: 0xffffff, price: 800 }
   };
   var GEAR_COLORS = {
     black: { name: 'BLACK', hex: 0x222228 }, red: { name: 'VOID RED', hex: 0x8f1d16 },
@@ -268,7 +273,7 @@
     var body = mat(skin.body, 0.45, 0.55), dark = mat(0x0c0c0e, 0.5, 0.5);
     var accent = mat(skin.accent, 0.4, 0.4), glow = mat(skin.glow, 0.3, 0.1, skin.glow);
     var g = new THREE.Group();
-    var L = weaponId === 'sniper' ? 1.25 : weaponId === 'smg' ? 0.62 : 0.92;
+    var L = weaponId === 'sniper' ? 1.25 : weaponId === 'dmr' ? 1.08 : weaponId === 'shotgun' ? 0.98 : weaponId === 'smg' ? 0.62 : 0.92;
     // receiver + stock + handguard (barrel points +Z, grip at origin)
     add(g, geo('box', 0.075, 0.13, L * 0.52), body, 0, 0.02, L * 0.10);
     add(g, geo('box', 0.07, 0.11, L * 0.30), dark, 0, 0.0, -L * 0.30, 0.10);
@@ -281,7 +286,26 @@
                   dark, 0, -0.17, L * 0.16, 0.22);
     add(g, geo('box', 0.012, 0.014, L * 0.4), glow, 0, 0.092, L * 0.28);           // glow rail
     add(g, geo('box', 0.088, 0.012, 0.02), accent, 0.0, 0.02, L * 0.55);           // side stripe
-    if (weaponId === 'sniper') {
+    if (weaponId === 'shotgun') {
+      // fat barrel + tube magazine + pump grip + shell rack + bead sight
+      add(g, geo('cyl', 0.042, 0.042, L * 0.46), dark, 0, 0.045, L * 0.66, Math.PI / 2);
+      add(g, geo('cyl', 0.052, 0.052, 0.10), accent, 0, 0.045, L * 0.90, Math.PI / 2);
+      add(g, geo('cyl', 0.030, 0.030, L * 0.40), body, 0, -0.035, L * 0.60, Math.PI / 2);
+      add(g, geo('box', 0.095, 0.085, 0.20), accent, 0, -0.045, L * 0.52); // pump
+      for (var sh = 0; sh < 4; sh++)
+        add(g, geo('cyl', 0.016, 0.016, 0.055), glow, 0.052, -0.01, -L * 0.02 + sh * 0.055, 0, 0, Math.PI / 2);
+      add(g, geo('sph', 0.018), glow, 0, 0.105, L * 0.86); // bead
+      mag.visible = false; // tube-fed, no box mag
+    } else if (weaponId === 'dmr') {
+      // marksman scope + long barrel + cheek riser + bipod
+      add(g, geo('cyl', 0.030, 0.030, 0.34), dark, 0, 0.15, L * 0.10, Math.PI / 2);
+      add(g, geo('cyl', 0.042, 0.042, 0.06), accent, 0, 0.15, L * 0.26, Math.PI / 2);
+      add(g, geo('box', 0.03, 0.07, 0.03), dark, 0, 0.095, L * 0.02);
+      add(g, geo('box', 0.075, 0.05, 0.24), accent, 0, 0.075, -L * 0.30); // cheek riser
+      add(g, geo('cyl', 0.011, 0.011, 0.22), dark, -0.065, -0.13, L * 0.58, 0.5, 0, 0.5);
+      add(g, geo('cyl', 0.011, 0.011, 0.22), dark, 0.065, -0.13, L * 0.58, 0.5, 0, -0.5);
+      add(g, geo('box', 0.02, 0.05, 0.02), glow, 0, 0.10, L * 0.62);
+    } else if (weaponId === 'sniper') {
       add(g, geo('cyl', 0.035, 0.035, 0.30), dark, 0, 0.14, L * 0.12, Math.PI / 2); // scope
       add(g, geo('cyl', 0.045, 0.045, 0.05), dark, 0, 0.14, L * 0.26, Math.PI / 2);
       add(g, geo('box', 0.03, 0.06, 0.03), dark, 0, 0.09, L * 0.05);

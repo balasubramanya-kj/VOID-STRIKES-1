@@ -594,3 +594,4 @@ body.left-hand #touchControls .tbtn.heal{left:auto;right:calc(14px + env(safe-ar
 .mp-chat-log .chat-team b{color:#5ee07a}
 .rp-result .rp-total{color:var(--muted);font-size:13px;font-weight:800;letter-spacing:1px;margin-top:4px}
 @media (max-width:720px){.lb-rp{margin-left:0}.leaderboard-box{padding:16px}}
+.skin-art{border-radius:10px;margin-bottom:10px}

@@ -26,7 +26,7 @@
 <meta name="twitter:title" content="VOID STRIKES X — No Mercy. No Limits. Only Survival.">
 <meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 8 operators. Play instantly — no download.">
 <meta name="twitter:image" content="https://void-strikes-1.onrender.com/og.png">
-<link rel="stylesheet" href="css/style.css?v=2.2.0">
+<link rel="stylesheet" href="css/style.css?v=2.3.0">
 <script>
 /* Register the service worker IMMEDIATELY (not on window load) so Chrome
    Android sees an active worker with a fetch handler as early as possible
@@ -185,7 +185,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
             <div class="weapon-name" id="weaponName2"></div>
             <div class="weapon-stats" id="weaponStats"></div>
             <div class="weapon-chips" id="weaponChips"></div>
-            <p class="weapon-note">Switching sets your starting weapon in-game (1 / 2 / 3 still carry all three). Weapon skin comes from Customize below.</p>
+            <p class="weapon-note">Switching sets your starting weapon in-game (1–5 carry all five). Weapon skin comes from Customize / Armory.</p>
           </div>
           <div class="unlock-req" id="unlockReq"></div>
           <div class="char-actions">
@@ -207,8 +207,12 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     <!-- Armory -->
     <section id="panel-weapons" class="panel">
       <h2 class="section-title">WEAPON COLLECTION</h2>
-      <p class="panel-sub">Pick your starting weapon. Switch in-game with 1 / 2 / 3 — you carry all three.</p>
+      <p class="panel-sub">Pick your starting weapon. Switch in-game with 1–5 — you carry all five, including the new pump shotgun (4) and marksman DMR (5).</p>
       <div class="card-grid" id="weaponGrid"></div>
+      <h2 class="section-title">WEAPON SKINS</h2>
+      <p class="panel-sub">Preview a skin, unlock the premium ones with coins, equip — applies to every weapon on your operator.</p>
+      <p class="panel-sub" id="skinMsg"></p>
+      <div class="card-grid" id="skinGrid"></div>
     </section>
 
     <!-- Online multiplayer -->
@@ -340,7 +344,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         <h3>CONTROLS</h3>
         <p><b>PC:</b> WASD move · Shift sprint · Space jump (tap = short hop, hold = full jump; land on crates) ·
            Ctrl/C crouch · Sprint + crouch = <b>slide</b> · Mouse look · Click shoot ·
-           Right-mouse aim · R reload · 1/2/3 weapons · <b>G frag grenade</b> · <b>Q ability</b> · <b>B emote</b> · P / Esc pause<br>
+           Right-mouse aim · R reload · 1–5 weapons (4 shotgun, 5 DMR) · <b>G frag grenade</b> · <b>Q ability</b> · <b>B emote</b> · P / Esc pause<br>
            <b>Phase 2:</b> <b>F</b> drive/exit the VOID BUGGY (WASD drive, Space handbrake, H horn) ·
            <b>E</b> pick up loot (BR) · <b>H</b> medkit · <b>X</b> shield cell · <b>Tab / I</b> inventory.
            Loot weapons, ammo, scope/grip/extended-mag attachments, helmet/vest armor and the mid-match airdrop in Battle Royale.</p>
@@ -352,6 +356,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
            Shooting: AR/SMG hitscan with range falloff, sniper is a real projectile with travel time + drop,
            recoil follows a learnable spray pattern, spread blooms while firing/moving/jumping and tightens in ADS/crouch.
            Online shots are lag-compensated (server rewind, capped 250ms) — ping shows top-left in online matches.<br>
+           <b>Phase 4:</b> BR map is bigger with 5 districts (Warehouse Yard, Ridge Hill, Void Forest,
+           River Bridge — wading the river slows you, use the bridge), higher parachute drop, pump
+           <b>shotgun</b> (8 pellets, key 4) + semi-auto <b>DMR</b> (key 5) in loot and Armory, and 4 new
+           coin-unlock weapon skins in the Armory.<br>
            <b>Phase 3 ranked:</b> every match earns RP (BR placement + kills + win; other modes kills + win)
            minus your tier entry cost — a poor finish at a high tier loses RP. Climb Bronze → Grandmaster
            in SEASON 1 — VOID AWAKENING and check the leaderboard on the PLAY screen.
@@ -361,7 +369,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     </section>
   </main>
 
-  <footer>VOID STRIKES X · v2.2.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+  <footer>VOID STRIKES X · v2.3.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
 </div>
 
 <!-- ===== Install instructions (iOS / no install prompt) ===== -->
@@ -397,7 +405,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     <canvas id="minimap" width="132" height="132"></canvas>
     <div id="killFeed"></div>
     <div id="banner" class="hidden"></div>
-    <div id="dropHud" class="hidden"><b id="dropAlt">85m</b><span id="dropSpeed">0 km/h</span><small id="dropHint">SPACE deploy parachute · SHIFT dive · F fast-drop</small></div>
+    <div id="dropHud" class="hidden"><b id="dropAlt">120m</b><span id="dropSpeed">0 km/h</span><small id="dropHint">SPACE deploy parachute · SHIFT dive · F fast-drop</small></div>
     <div id="squadHud" class="hidden"></div>
     <div id="reviveHud" class="hidden"><span id="reviveText">Hold E to revive</span><div class="revive-bar"><div id="reviveFill"></div></div></div>
     <div id="interactHud" class="hidden"></div>
@@ -482,10 +490,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
-<script src="js/audio.js?v=2.2.0"></script>
-<script src="js/characters.js?v=2.2.0"></script>
-<script src="js/game.js?v=2.2.0"></script>
-<script src="js/app.js?v=2.2.0"></script>
+<script src="js/audio.js?v=2.3.0"></script>
+<script src="js/characters.js?v=2.3.0"></script>
+<script src="js/game.js?v=2.3.0"></script>
+<script src="js/app.js?v=2.3.0"></script>
 <!-- Optional GLB preview hook: if models/<operator-id>.glb exists on the
      server it is loaded for the selection preview; otherwise the original
      procedural model is used. Failure here never breaks the game. -->

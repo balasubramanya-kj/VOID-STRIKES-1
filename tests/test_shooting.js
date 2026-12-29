@@ -92,8 +92,9 @@ plan = T.brTeamPlan('squad');
 assert(plan.teamSize === 4 && plan.allies === 3 && plan.enemyTeams === 1 && plan.total === 8, JSON.stringify(plan));
 assert(T.brTeamPlan('bogus').kind === 'solo');
 assert(T.sameTeam(0, 0) && !T.sameTeam(0, 1) && !T.sameTeam(null, 0));
-assert(T.zonePhase(62).phase === 1 && T.zonePhase(42).phase === 2 &&
-       T.zonePhase(16).phase === 4 && T.zonePhase(8).damage > T.zonePhase(62).damage);
+assert(T.zonePhase(92).phase === 1 && T.zonePhase(64).phase === 2 &&
+       T.zonePhase(44).phase === 3 && T.zonePhase(16).phase === 5 &&
+       T.zonePhase(8).damage > T.zonePhase(92).damage);
 console.log('PASS BR solo/duo/squad plans + zone phases');
 
 
@@ -183,4 +184,50 @@ assert(applied.after === 520 && applied.tierBefore.name === 'Bronze' &&
 assert(T.rpDelta({mode:'br', won:true, placement:1, kills:99}, 0) <= 90, 'delta clamped');
 console.log('PASS ranked tiers / RP formula / high-tier loss / floor');
 
-console.log('\nALL SHOOTING + PHASE 2 + PHASE 3 LOGIC TESTS PASSED');
+// --- Phase 4 shotgun pellets + DMR ---
+assert.strictEqual(T.WEAPONS.shotgun.pellets, 8);
+assert.strictEqual(T.pelletDamage('shotgun', 3), 72, 'all pellets point blank');
+assert(Math.abs(T.pelletDamage('shotgun', 26) - 72 * 0.18) < 1e-9, 'pellet falloff floor');
+assert(T.pelletDamage('shotgun', 10, 3) < T.pelletDamage('shotgun', 10, 8));
+assert.strictEqual(T.pelletDamage('shotgun', 3, 99), 72, 'pellet count capped');
+assert.strictEqual(T.damageAtRange('dmr', 40), 42);
+assert(Math.abs(T.damageAtRange('dmr', 130) - 42 * 0.62) < 1e-9);
+assert(T.WEAPONS.dmr.interval > T.WEAPONS.ar.interval && !T.WEAPONS.dmr.auto, 'DMR semi-auto');
+assert(T.recoilOffset('shotgun', 0).pitch > T.recoilOffset('ar', 0).pitch);
+assert(T.spreadAngle('shotgun', 0, {}) > T.spreadAngle('ar', 0, {}));
+assert(T.spreadAngle('dmr', 0, { ads: true }) < T.spreadAngle('ar', 0, { ads: true }));
+const botWeapons = new Set();
+for (let i = 0; i < 100; i++) botWeapons.add(T.botWeaponRoll(i / 100));
+['ar','smg','shotgun','dmr','sniper'].forEach(w => assert(botWeapons.has(w), 'bots use ' + w));
+console.log('PASS shotgun pellets / DMR / bot weapon roll');
+
+// --- Phase 4 bigger BR map ---
+assert.strictEqual(T.setArenaForMode('br'), 72);
+assert.strictEqual(T.getArena(), 72);
+const brObs = T.getObstacles();
+assert(brObs.length > 70, 'BR obstacle count ' + brObs.length);
+brObs.forEach(o => {
+  assert(Math.abs(o[0]) + o[2] / 2 <= 74 && Math.abs(o[1]) + o[3] / 2 <= 74,
+    'obstacle inside BR bounds ' + JSON.stringify(o));
+});
+assert.strictEqual(T.BR_DISTRICTS.length, 5);
+assert.strictEqual(T.districtAt(-52, -50), 'WAREHOUSE YARD');
+assert.strictEqual(T.districtAt(54, -52), 'RIDGE HILL');
+assert.strictEqual(T.districtAt(-54, 50), 'VOID FOREST');
+assert.strictEqual(T.districtAt(52, 50), 'RIVER BRIDGE');
+assert.strictEqual(T.districtAt(0, 0), 'CITY CENTRE');
+T.BR_SPAWNS.forEach(sp => assert(Math.abs(sp[0]) <= 72 && Math.abs(sp[1]) <= 72, 'BR spawn in bounds'));
+T.LOOT_SPOTS.forEach(sp => assert(Math.abs(sp[0]) <= 72 && Math.abs(sp[1]) <= 72, 'loot in bounds'));
+assert(T.inRiver(38, 49), 'wading the river');
+assert(!T.inRiver(52, 49), 'bridge deck is dry');
+assert(!T.inRiver(0, 0), 'city centre dry');
+// warehouse blocks a ray in BR; same ray is clear on the base map
+let wh = T.rayVsWorld({ x: -58, y: 1.25, z: -40 }, { x: 0, y: 0, z: -1 }, 60, 0);
+assert(wh && wh.obstacle && wh.obstacle[5] === 'warehouse', JSON.stringify(wh));
+assert.strictEqual(T.setArenaForMode('tdm'), 48, 'other modes keep base map');
+assert.strictEqual(T.getObstacles().length, 21, 'base obstacles only');
+wh = T.rayVsWorld({ x: -58, y: 1.25, z: -40 }, { x: 0, y: 0, z: -1 }, 60, 0);
+assert(!wh || !wh.obstacle, 'no warehouse on base map');
+console.log('PASS Phase 4 BR map bounds / districts / river / mode isolation');
+
+console.log('\nALL SHOOTING + PHASE 2 + PHASE 3 + PHASE 4 LOGIC TESTS PASSED');

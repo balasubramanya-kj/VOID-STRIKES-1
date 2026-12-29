@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES X — multiplayer + static file server (v2.2.0)
+VOID STRIKES X — multiplayer + static file server (v2.3.0)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -50,7 +50,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 PORT = int(os.environ.get("PORT", "8765"))
 MAX_PLAYERS = 8
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 SEASON = "SEASON 1 \u2014 VOID AWAKENING"
 # Phase 3 online squad modes: host picks at create; Quick Match is FFA only.
 ROOM_MODES = {"ffa": {"max": 8}, "duo": {"max": 4}, "squad": {"max": 8}}
@@ -64,6 +64,12 @@ WEAPONS = {
                "falloff_start": 12, "falloff_end": 40, "min_damage": 0.45},
     "sniper": {"damage": 85, "cooldown": 1.05, "range": 190,
                "falloff_start": 120, "falloff_end": 190, "min_damage": 0.85},
+    # Phase 4: shotgun damage is PER PELLET (8 pellets, burst-validated
+    # below); DMR is semi-auto marksman.
+    "shotgun": {"damage": 9, "cooldown": 0.80, "range": 42, "pellets": 8,
+                "falloff_start": 6, "falloff_end": 26, "min_damage": 0.18},
+    "dmr":    {"damage": 42, "cooldown": 0.34, "range": 150,
+               "falloff_start": 55, "falloff_end": 130, "min_damage": 0.62},
 }
 REWIND_CAP_MS = 250.0
 INTERP_MS = 100.0
@@ -198,7 +204,8 @@ CUSTOM_OPTIONS = {
     "boots": {"black", "red", "tan", "olive", "white", "blue"},
     "backpack": {"default", "none", "small", "large"},
     "vest": {"default", "light", "heavy"},
-    "weaponSkin": {"void", "gold", "crimson", "frost", "toxic", "carbon"},
+    "weaponSkin": {"void", "gold", "crimson", "frost", "toxic", "carbon",
+                   "neon", "magma", "royalvoid", "spectre"},
     "emote": {"victory", "salute", "dance"},
 }
 CUSTOM_DEFAULTS = {"outfit": "signature", "mask": "default", "helmet": "default",
@@ -289,6 +296,9 @@ class Player:
         self.deaths = 0
         self.alive = True
         self.last_shot = 0.0
+        self.pellet_burst_at = 0.0  # Phase 4 shotgun pellet window
+        self.pellet_burst_count = 0
+        self.last_weapon = None
         self.room = None
         self.team = None  # Phase 3: 0/1 in duo/squad rooms, None in FFA
         self.history = deque()
@@ -378,6 +388,9 @@ async def start_match(room, rematch=False):
         pl.deaths = 0
         pl.alive = True
         pl.last_shot = 0.0
+        pl.pellet_burst_at = 0.0
+        pl.pellet_burst_count = 0
+        pl.last_weapon = None
         place_at_spawn(pl, room)
     await broadcast(room, {"type": "match_started", "code": room.code,
                            "rematch": rematch, "room": room.info(),
@@ -461,7 +474,19 @@ async def handle_shoot(player, msg):
         await send(player, {"type": "shot_rejected", "reason": "friendly fire is off"})
         return
     now = time.monotonic()
-    if now - player.last_shot < weapon["cooldown"]:
+    # Shotgun: up to 8 pellet claims inside a 150ms window count as one
+    # shot; the 0.80s pump cooldown applies between bursts.
+    is_pellet = False
+    if msg.get("weapon") == "shotgun":
+        if (now - player.pellet_burst_at < 0.15
+                and player.pellet_burst_count < weapon.get("pellets", 8)):
+            is_pellet = True
+    # Switching weapons shouldn't eat the first shot: cross-weapon
+    # cooldown is capped at 0.30s (switch animation), same-weapon
+    # cooldown is the full table value.
+    eff_cooldown = weapon["cooldown"] if player.last_weapon in (None, msg.get("weapon")) \
+        else min(weapon["cooldown"], 0.30)
+    if not is_pellet and now - player.last_shot < eff_cooldown:
         await send(player, {"type": "shot_rejected", "reason": "cooldown"})
         return
 
@@ -529,7 +554,17 @@ async def handle_shoot(player, msg):
             return
         damage = float(weapon["damage"])
 
-    player.last_shot = now
+    if msg.get("weapon") == "shotgun":
+        if is_pellet:
+            player.pellet_burst_count += 1
+        else:
+            player.pellet_burst_at = now
+            player.pellet_burst_count = 1
+            player.last_shot = now
+            player.last_weapon = "shotgun"
+    else:
+        player.last_shot = now
+        player.last_weapon = msg.get("weapon")
     damage = round(damage, 1)
     target.hp -= damage
     await broadcast(room, {"type": "hit", "targetId": target.id,

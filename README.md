@@ -217,7 +217,9 @@ server-validated damage, cooldown + range rejection, and chat.
 | 1.7 | Smooth 60 FPS: dynamic resolution, graphics/FPS settings |
 | 2.0 | VOID STRIKES X: rebrand, parachute drop, Solo/Duo/Squad BR with revive, 5-phase zone |
 | 2.1 | Phase 2: drivable VOID BUGGY, BR loot (weapons/ammo/attachments/armor), airdrop, in-match inventory (this release) |
-| Next | Ranked/leaderboard, online BR sync |
+| 2.2 | Phase 3: ranked RP, leaderboard, online Duo/Squad |
+| 2.3 | Phase 4: bigger 5-district BR map, shotgun + DMR, coin weapon skins (this release) |
+| Next | Online BR sync |
 
 
 ## Phase 3 (v2.2.0) — Ranked, Leaderboard, Online Squad
@@ -248,3 +250,35 @@ Tests: `node tests/test_shooting.js` (ranked math) and, with the server
 running, `python tests/test_multiplayer.py` (leaderboard submit/clamp/
 rate-limit, 4-client duo: balanced teams, capacity, friendly-fire block,
 team score, team chat routing, quick-match FFA-only).
+
+
+## Phase 4 (v2.3.0) — Bigger BR Map, Shotgun + DMR, Weapon Skins
+
+- **Bigger Battle Royale map**: BR arena half-extent 48 -> 72 (~2.25x area).
+  Five named districts on the minimap + in-world signs: City Centre,
+  Warehouse Yard (NW warehouses/crates), Ridge Hill (NE stepped sniper
+  perch + rocks), Void Forest (SW instanced trees/rocks), River Bridge
+  (SE river — wading slows you to 55%, bridge deck is dry, rails are
+  cover). Ring roads connect districts; loot (47 spots), 6 buggies,
+  barrels/pickups and spawns are spread across districts; enemy teams
+  drop away from the player; parachute starts at 120m; zone scaled
+  92 -> 64 -> 44 -> 28 -> 16 -> 8 with gentler early damage.
+  Trees/rocks/windows/lamps are InstancedMeshes for phone FPS.
+  **Other modes and online keep the original 48 map** (server map
+  unchanged), so multiplayer balance/perf is untouched.
+- **VOID-BREACHER shotgun** (key 4): pump, 8 pellets x 9 dmg, strong
+  close falloff (6-26m, floor 18%), 6-shell tube, shell-by-shell reload
+  + pump sounds, detailed model (tube mag, pump grip, shell rack).
+- **VOID-MARKSMAN DMR** (key 5): semi-auto, 42 dmg, 10-round mag,
+  mid/long falloff (55-130m), marksman scope model.
+  Both are BR loot (guaranteed drops), Armory starting weapons, bot
+  weapons (bots pick range/cadence per weapon), and server-validated
+  online: shotgun pellets are burst-validated (8 claims / 150ms window,
+  then pump cooldown; 9th rejected), DMR in the server damage table,
+  cross-weapon switch cooldown capped at 0.30s. Lag-comp rewind applies
+  to both exactly like AR/SMG.
+- **Weapon skins**: 4 new coin-unlock skins in the Armory with preview
+  cards — NEON PULSE 350, MAGMA CORE 500, ROYAL VOID 650, SPECTRE 800.
+  Owned skins persist in `profile.unlockedSkins`; locked skins show
+  🔒 in Customize and cannot be equipped until bought; server whitelist
+  accepts the new skin ids for online sync. Existing 6 skins stay free.

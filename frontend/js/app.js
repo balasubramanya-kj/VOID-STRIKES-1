@@ -1,12 +1,12 @@
 /* VOID STRIKES X — lobby, profile, character selection/customization,
-   settings, multiplayer client (v2.2 ranked/leaderboard/online squad) */
+   settings, multiplayer client (v2.3 bigger BR map + shotgun/DMR + skins) */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
 
   var MODES = [
     { id: 'br', icon: '🪂', name: 'BATTLE ROYALE', players: '8 FIGHTERS',
-      desc: 'Parachute in Solo, Duo or Squad. Loot weapons, attachments and armor, grab the airdrop, drive the VOID BUGGY, revive teammates — last team standing wins.' },
+      desc: 'Parachute into 5 districts — City Centre, Warehouse Yard, Ridge Hill, Void Forest, River Bridge. Loot the shotgun + DMR, grab the airdrop, drive the buggy, revive teammates.' },
     { id: 'tdm', icon: '⚔️', name: 'TEAM DEATHMATCH', players: '4 VS 4',
       desc: 'You and 3 ally bots against 4 enemies. Respawn and fight — first squad to 10 eliminations wins.' },
     { id: 'survival', icon: '🌊', name: 'SOLO SURVIVAL', players: '1 VS WAVES',
@@ -23,8 +23,13 @@
     { id: 'smg', icon: '⚡', desc: 'Blistering fire rate for close-quarters shredding. Weak at long range.',
       bars: [['DAMAGE', 35], ['FIRE RATE', 100], ['RANGE', 40]] },
     { id: 'sniper', icon: '🎯', desc: 'One shot, huge damage, deep aim zoom. Slow between shots — make it count.',
-      bars: [['DAMAGE', 100], ['FIRE RATE', 15], ['RANGE', 100]] }
+      bars: [['DAMAGE', 100], ['FIRE RATE', 15], ['RANGE', 100]] },
+    { id: 'shotgun', icon: '💥', desc: 'Pump shotgun, 8 pellets. Deletes up close, tickles at range. Key 4.',
+      bars: [['DAMAGE', 90], ['FIRE RATE', 25], ['RANGE', 25]] },
+    { id: 'dmr', icon: '🔭', desc: 'Semi-auto marksman rifle. Heavy mid/long shots, fast follow-ups. Key 5.',
+      bars: [['DAMAGE', 75], ['FIRE RATE', 45], ['RANGE', 85]] }
   ];
+  var FREE_SKINS = ['void', 'gold', 'crimson', 'frost', 'toxic', 'carbon'];
 
   function load(key, fallback) {
     try {
@@ -34,7 +39,7 @@
   }
   var profile = load('vs1_profile', { name: 'PLAYER', xp: 0, kills: 0, matches: 0, wins: 0,
     rp: 0, onlineMode: 'ffa',
-    character: 'raven', weapon: 'ar', mode: 'br', brTeam: 'solo', coins: 600, unlocked: ['raven'], custom: {}, mastery: {} });
+    character: 'raven', weapon: 'ar', mode: 'br', brTeam: 'solo', coins: 600, unlocked: ['raven'], unlockedSkins: FREE_SKINS.slice(), custom: {}, mastery: {} });
   var settings = load('vs1_settings', { sensitivity: 1, music: 35, sfx: 80,
     quality: 'medium', graphics: 'auto', fpsTarget: 60, resolution: 100,
     invertY: false, mute: false,
@@ -62,6 +67,11 @@
     if (!Array.isArray(profile.unlocked)) profile.unlocked = ['raven'];
     if (!profile.custom || typeof profile.custom !== 'object') profile.custom = {};
     if (!profile.mastery || typeof profile.mastery !== 'object') profile.mastery = {};
+    if (!Array.isArray(profile.unlockedSkins)) profile.unlockedSkins = FREE_SKINS.slice();
+    FREE_SKINS.forEach(function (k) {
+      if (profile.unlockedSkins.indexOf(k) < 0) profile.unlockedSkins.push(k);
+    });
+    if (!window.VSGame.WEAPONS[profile.weapon]) profile.weapon = 'ar';
     if (profile.unlocked.indexOf('raven') < 0) profile.unlocked.push('raven');
     if (profile.character === 'vanguard') profile.character = 'raven';
     if ((profile.character === 'ghost' || profile.character === 'titan') &&
@@ -148,7 +158,7 @@
       var g = window.VSGame.WEAPONS[w.id];
       return '<button class="pick-card' + (profile.weapon === w.id ? ' selected' : '') + '" data-weapon="' + w.id + '">' +
         '<div class="weapon-art">' + w.icon + '</div><h3>' + g.name + '</h3>' +
-        '<div class="role">DMG ' + g.damage + ' · MAG ' + g.mag + ' · KEY ' + (['ar', 'smg', 'sniper'].indexOf(w.id) + 1) + '</div>' +
+        '<div class="role">DMG ' + g.damage + (g.pellets ? 'x' + g.pellets : '') + ' · MAG ' + g.mag + ' · KEY ' + (window.VSGame.WEAPON_ORDER.indexOf(w.id) + 1) + '</div>' +
         '<p>' + w.desc + '</p>' + barsHtml(w.bars) +
         '<div class="pick-tag">' + (profile.weapon === w.id ? '✓ STARTING WEAPON' : 'SET AS STARTING') + '</div></button>';
     }).join('');
@@ -159,6 +169,55 @@
         renderCards(); refreshPreviewModel();
       });
     });
+    renderSkinShop();
+  }
+  function skinUnlocked(id) {
+    return !window.VSCharacters.WEAPON_SKINS[id].price ||
+      (profile.unlockedSkins || []).indexOf(id) >= 0;
+  }
+  function renderSkinShop() {
+    var grid = $('skinGrid'); if (!grid) return;
+    var cur = customFor(profile.character).weaponSkin;
+    grid.innerHTML = Object.keys(window.VSCharacters.WEAPON_SKINS).map(function (id) {
+      var sk = window.VSCharacters.WEAPON_SKINS[id];
+      var owned = skinUnlocked(id), equipped = cur === id;
+      var hex = function (n) { return '#' + n.toString(16).padStart(6, '0'); };
+      return '<button class="pick-card' + (equipped ? ' selected' : '') + '" data-skin="' + id + '">' +
+        '<div class="weapon-art skin-art" style="background:linear-gradient(135deg,' +
+        hex(sk.body) + ',' + hex(sk.accent) + ');color:' + hex(sk.glow) + '">🔫</div>' +
+        '<h3>' + sk.name + '</h3><div class="role">' +
+        (sk.price ? (owned ? 'OWNED' : '🪙 ' + sk.price + ' COINS') : 'FREE') + '</div>' +
+        '<div class="pick-tag">' + (equipped ? '✓ EQUIPPED' : owned ? 'EQUIP SKIN' : '🔒 UNLOCK') +
+        '</div></button>';
+    }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-skin]'), function (el) {
+      el.addEventListener('click', function () {
+        var id = el.getAttribute('data-skin');
+        var sk = window.VSCharacters.WEAPON_SKINS[id];
+        window.VSAudio.unlock();
+        if (!skinUnlocked(id)) {
+          if (profile.coins < sk.price) {
+            window.VSAudio.click();
+            if ($('skinMsg')) $('skinMsg').textContent =
+              'Not enough coins for ' + sk.name + ' — need 🪙 ' + sk.price +
+              ', you have 🪙 ' + profile.coins + ' (15/kill, 100/win).';
+            return;
+          }
+          profile.coins -= sk.price;
+          profile.unlockedSkins.push(id);
+          window.VSAudio.win();
+          if ($('skinMsg')) $('skinMsg').textContent = '🔓 ' + sk.name + ' unlocked and equipped!';
+        } else {
+          window.VSAudio.click();
+          if ($('skinMsg')) $('skinMsg').textContent = sk.name + ' equipped on ' +
+            character().name + ' — applies to every weapon.';
+        }
+        var c = customFor(profile.character);
+        c.weaponSkin = id;
+        profile.custom[profile.character] = c;
+        saveProfile(); renderProfile(); renderSkinShop(); refreshPreviewModel();
+      });
+    });
   }
   function drawMapPreview() {
     var c = $('mapPreview'), x = c.getContext('2d');
@@ -166,16 +225,21 @@
     x.strokeStyle = 'rgba(225,6,0,.25)';
     for (var g = 0; g < c.width; g += 32) { x.beginPath(); x.moveTo(g, 0); x.lineTo(g, c.height); x.stroke(); }
     for (g = 0; g < c.height; g += 32) { x.beginPath(); x.moveTo(0, g); x.lineTo(c.width, g); x.stroke(); }
-    var sx = c.width / 104, sz = c.height / 104;
-    window.VSGame.OBSTACLES.forEach(function (o) {
-      x.fillStyle = o[5] === 'building' ? '#3a3a44' : '#6b4a26';
-      x.fillRect((o[0] - o[2] / 2 + 52) * sx, (o[1] - o[3] / 2 + 52) * sz, o[2] * sx, o[3] * sz);
-      if (o[5] === 'building') {
-        x.strokeStyle = '#e10600'; x.strokeRect((o[0] - o[2] / 2 + 52) * sx, (o[1] - o[3] / 2 + 52) * sz, o[2] * sx, o[3] * sz);
-      }
+    var span = 156, sx = c.width / span, sz = c.height / span;
+    var all = window.VSGame.BASE_OBSTACLES.concat(window.VSGame.BR_EXTRA_OBSTACLES);
+    all.forEach(function (o) {
+      x.fillStyle = o[5] === 'tree' ? '#2e6b34' : o[5] === 'building' || o[5] === 'warehouse' ? '#3a3a44' : '#6b4a26';
+      x.fillRect((o[0] - o[2] / 2 + span / 2) * sx, (o[1] - o[3] / 2 + span / 2) * sz, o[2] * sx, o[3] * sz);
     });
+    x.fillStyle = 'rgba(40,110,160,.8)';
+    x.fillRect((34 + span / 2) * sx, (45.5 + span / 2) * sz, 37 * sx, 7 * sz);
+    x.fillStyle = '#ffd23f'; x.font = '900 10px Arial'; x.textAlign = 'center';
+    window.VSGame.BR_DISTRICTS.forEach(function (d) {
+      x.fillText(d.name, (d.x + span / 2) * sx, (d.z + span / 2) * sz);
+    });
+    x.textAlign = 'left';
     x.fillStyle = '#ff2a1f'; x.font = '900 15px Arial';
-    x.fillText('VOID CITY — SECTOR 7', 14, 24);
+    x.fillText('VOID CITY — 5 DISTRICTS (BR)', 14, 24);
   }
 
   /* ---------- animated background ---------- */
@@ -389,7 +453,7 @@
       profile = { name: 'PLAYER', xp: 0, kills: 0, matches: 0, wins: 0, rp: 0,
                   onlineMode: 'ffa',
                   character: 'raven', weapon: 'ar', mode: 'br', brTeam: 'solo',
-                  coins: 600, unlocked: ['raven'], custom: {}, mastery: {} };
+                  coins: 600, unlocked: ['raven'], unlockedSkins: FREE_SKINS.slice(), custom: {}, mastery: {} };
       viewIndex = CHARACTERS.findIndex(function (c) { return c.id === 'raven'; });
       saveProfile(); $('setName').value = profile.name;
       renderCards(); renderProfile(); renderCharacterScreen();
@@ -1480,11 +1544,19 @@
     });
     var ch = viewed(), custom = customFor(ch.id);
     $('customOptions').innerHTML = window.VSCharacters.OPTIONS[customTab].map(function (o) {
+      var locked = customTab === 'weaponSkin' && !skinUnlocked(o[0]);
+      var price = locked ? window.VSCharacters.WEAPON_SKINS[o[0]].price : 0;
       return '<button class="custom-opt' + (custom[customTab] === o[0] ? ' selected' : '') +
-        '" data-opt="' + o[0] + '">' + swatchFor(customTab, o[0]) + o[1] + '</button>';
+        '" data-opt="' + o[0] + '">' + swatchFor(customTab, o[0]) + o[1] +
+        (locked ? ' 🔒🪙' + price : '') + '</button>';
     }).join('');
     Array.prototype.forEach.call(document.querySelectorAll('[data-opt]'), function (el) {
       el.addEventListener('click', function () {
+        if (customTab === 'weaponSkin' && !skinUnlocked(el.getAttribute('data-opt'))) {
+          window.VSAudio.unlock(); window.VSAudio.click();
+          charMsg('🔒 Locked skin — unlock it with coins in the ARMORY.', true);
+          return;
+        }
         var c = customFor(ch.id);
         c[customTab] = el.getAttribute('data-opt');
         profile.custom[ch.id] = c; saveProfile();

@@ -1,4 +1,4 @@
-VOID STRIKES X v2.2.0 - ONE ZIP, ONE COMMAND
+VOID STRIKES X v2.3.0 - ONE ZIP, ONE COMMAND
 =============================================
 NO MERCY. NO LIMITS. ONLY SURVIVAL.
 
@@ -56,3 +56,17 @@ PHASE 3 (v2.2.0) - RANKED + LEADERBOARD + ONLINE SQUAD:
   Teams balance automatically, friendly fire is OFF, first team to 10
   wins, green diamond = teammate, ALL/TEAM chat toggle in the room.
   QUICK MATCH is always FFA.
+
+
+PHASE 4 (v2.3.0) - BIGGER MAP + SHOTGUN/DMR + SKINS:
+- Battle Royale map is much bigger: 5 districts (City Centre,
+  Warehouse Yard, Ridge Hill, Void Forest, River Bridge - names on
+  the minimap). Parachute drops from higher. Wading the river slows
+  you - use the bridge! Zone shrinks in bigger steps.
+- NEW WEAPONS: key 4 = VOID-BREACHER pump shotgun (8 pellets, close
+  range monster), key 5 = VOID-MARKSMAN DMR (semi-auto, mid/long).
+  Both drop as BR loot and can be your Armory starting weapon.
+  Bots use them too. Online shots are server-validated.
+- WEAPON SKINS: Armory has 4 new coin skins (Neon Pulse, Magma Core,
+  Royal Void, Spectre) with preview - unlock once, equip forever.
+- Other modes + online keep the original map size for smoothness.

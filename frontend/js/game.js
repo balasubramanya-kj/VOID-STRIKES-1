@@ -1,4 +1,4 @@
-/* VOID STRIKES X — Three.js third-person shooter engine (v2.2 Phase 3: ranked + leaderboard + online squad)
+/* VOID STRIKES X — Three.js third-person shooter engine (v2.3 Phase 4: bigger BR map + shotgun/DMR + weapon skins)
    All geometry is procedural (primitives). No copyrighted assets.
    Modes: br | tdm | survival | zombie | training | multiplayer        */
 (function () {
@@ -22,8 +22,23 @@
               range: 190, spread: 0.0006, zoom: 32, auto: false, kind: 'projectile',
               projectileSpeed: 150, gravity: 9.5,
               falloffStart: 120, falloffEnd: 190, minDamage: 0.85, bloomPerShot: 0.010, bloomMax: 0.010,
-              recoil: [[.048,.001]] }
+              recoil: [[.048,.001]] },
+    shotgun: { id: 'shotgun', name: 'VOID-BREACHER', damage: 9, pellets: 8, interval: 850, mag: 6, reload: 2600,
+              range: 42, spread: 0.052, zoom: 60, auto: false, kind: 'hitscan',
+              falloffStart: 6, falloffEnd: 26, minDamage: 0.18, bloomPerShot: 0.012, bloomMax: 0.012,
+              recoil: [[.042,-.004],[.044,.004],[.043,-.002],[.045,.002]] },
+    dmr:    { id: 'dmr', name: 'VOID-MARKSMAN', damage: 42, interval: 360, mag: 10, reload: 1900,
+              range: 150, spread: 0.0035, zoom: 42, auto: false, kind: 'hitscan',
+              falloffStart: 55, falloffEnd: 130, minDamage: 0.62, bloomPerShot: 0.006, bloomMax: 0.012,
+              recoil: [[.030,.001],[.031,-.001],[.032,.002],[.031,-.002]] }
   };
+  /* Total damage if every shotgun pellet lands (pure, unit-tested). */
+  function pelletDamage(weapon, dist, pelletsHit) {
+    var w = typeof weapon === 'string' ? WEAPONS[weapon] : weapon;
+    if (!w) return 0;
+    var n = Math.max(0, Math.min(w.pellets || 1, pelletsHit == null ? (w.pellets || 1) : pelletsHit));
+    return damageAtRange(w, dist) * n;
+  }
   /* ---- v1.6 pure shooting math (unit-tested via _test) ---- */
   function damageAtRange(weapon, dist) {
     var w = typeof weapon === 'string' ? WEAPONS[weapon] : weapon;
@@ -150,11 +165,14 @@
     }
     return best;
   }
-  var WEAPON_ORDER = ['ar', 'smg', 'sniper'];
-  var ARENA = 48; // playable half-extent
+  var WEAPON_ORDER = ['ar', 'smg', 'sniper', 'shotgun', 'dmr'];
+  /* Phase 4: BR arena is ~2.25x the area (72 vs 48 half-extent);
+     every other mode (incl. online) keeps the original 48 map. */
+  var BASE_ARENA = 48, BR_ARENA = 72;
+  var ARENA = BASE_ARENA; // playable half-extent (set per match)
 
   // x, z, width, depth, height, kind
-  var OBSTACLES = [
+  var BASE_OBSTACLES = [
     [0, -14, 12, 8, 10, 'building'], [-20, -20, 10, 10, 8, 'building'], [20, -22, 10, 8, 12, 'building'],
     [-22, 14, 12, 8, 9, 'building'], [22, 16, 10, 10, 7, 'building'], [0, 22, 14, 7, 11, 'building'],
     [-38, -2, 8, 12, 8, 'building'], [38, 0, 8, 12, 9, 'building'], [0, 2, 7, 7, 6, 'building'],
@@ -163,8 +181,77 @@
     [-6, 12, 4, 2, 1.4, 'crate'], [8, -28, 4, 2, 1.4, 'crate'], [-30, -34, 4, 2, 1.4, 'crate'],
     [30, 30, 4, 2, 1.4, 'crate'], [-12, -4, 2, 6, 2.2, 'wall'], [12, 8, 2, 6, 2.2, 'wall']
   ];
+  /* Phase 4 BR districts. Kinds: warehouse/ridge/rock/tree block shots
+     (no penetration); crate/wall/step are thin cover. Trees + rocks are
+     rendered as InstancedMeshes, so the bigger map stays phone-cheap. */
+  var BR_DISTRICTS = [
+    { name: 'CITY CENTRE', x: 0, z: 0 },
+    { name: 'WAREHOUSE YARD', x: -52, z: -50 },
+    { name: 'RIDGE HILL', x: 54, z: -52 },
+    { name: 'VOID FOREST', x: -54, z: 50 },
+    { name: 'RIVER BRIDGE', x: 52, z: 50 }
+  ];
+  var BR_EXTRA_OBSTACLES = [
+    // warehouse yard (NW)
+    [-58, -58, 16, 10, 7, 'warehouse'], [-40, -60, 12, 9, 6, 'warehouse'],
+    [-62, -40, 10, 8, 5.5, 'warehouse'], [-48, -44, 4, 3, 1.4, 'crate'],
+    [-36, -50, 3, 3, 1.2, 'crate'], [-54, -34, 6, 2, 2.2, 'wall'],
+    [-34, -38, 2, 7, 2.2, 'wall'], [-66, -50, 3, 3, 1.2, 'crate'],
+    // ridge hill (NE): stepped sniper perch + rocks
+    [56, -56, 16, 12, 2.4, 'ridge'], [46.5, -56, 3, 8, 0.8, 'step'],
+    [49.5, -56, 3, 8, 1.6, 'step'], [56, -56, 4, 3, 1.2, 'crate'],
+    [62, -40, 3.4, 3, 2.2, 'rock'], [44, -44, 3, 2.6, 1.9, 'rock'],
+    [66, -64, 4, 3.4, 2.6, 'rock'], [40, -62, 2.6, 2.4, 1.7, 'rock'],
+    [58, -34, 5, 2, 2.2, 'wall'], [38, -52, 3, 3, 1.2, 'crate'],
+    // void forest (SW) rocks + crates (trees added below)
+    [-44, 42, 3.2, 2.8, 2.0, 'rock'], [-62, 60, 3.8, 3.2, 2.4, 'rock'],
+    [-50, 58, 3, 3, 1.2, 'crate'], [-38, 56, 4, 2, 1.4, 'crate'],
+    [-66, 36, 3, 3, 1.2, 'crate'],
+    // river bridge (SE): bridge rails + banks cover
+    [52, 45.6, 17, 0.7, 1.1, 'wall'], [52, 52.4, 17, 0.7, 1.1, 'wall'],
+    [40, 40, 10, 8, 7, 'building'], [64, 62, 11, 9, 8, 'building'],
+    [42, 60, 3, 3, 1.2, 'crate'], [62, 38, 4, 2, 1.4, 'crate'],
+    [36, 50, 2.8, 2.6, 1.8, 'rock'], [68, 48, 3, 3, 1.2, 'crate'],
+    // ring-road cover between districts
+    [0, -58, 12, 8, 9, 'building'], [0, 60, 12, 8, 8, 'building'],
+    [-60, 0, 8, 12, 8, 'building'], [60, 4, 8, 12, 9, 'building'],
+    [-24, -52, 3, 3, 1.2, 'crate'], [24, -54, 4, 2, 1.4, 'crate'],
+    [-26, 52, 4, 2, 1.4, 'crate'], [22, 56, 3, 3, 1.2, 'crate'],
+    [-52, -18, 2, 7, 2.2, 'wall'], [52, 22, 2, 7, 2.2, 'wall'],
+    [-18, 64, 6, 2, 2.2, 'wall'], [18, -64, 6, 2, 2.2, 'wall']
+  ];
+  [[-64,44],[-58,38],[-52,44],[-46,50],[-60,52],[-54,62],[-44,62],[-38,46],
+   [-66,56],[-48,36],[-36,64],[-64,66],[-42,34],[46,-38],[64,-30],[-34,-62],
+   [34,64],[66,28],[-68,-24],[30,-40]].forEach(function (t) {
+    BR_EXTRA_OBSTACLES.push([t[0], t[1], 0.9, 0.9, 4.6, 'tree']);
+  });
+  var OBSTACLES = BASE_OBSTACLES;
+  function setArenaForMode(mode) {
+    ARENA = mode === 'br' ? BR_ARENA : BASE_ARENA;
+    OBSTACLES = mode === 'br' ? BASE_OBSTACLES.concat(BR_EXTRA_OBSTACLES)
+                              : BASE_OBSTACLES;
+    return ARENA;
+  }
+  /* River strip (SE). Wading slows you; the bridge deck does not. */
+  var RIVER = { x0: 34, x1: 71, z0: 45.5, z1: 52.5,
+                bridge: { x0: 43.5, x1: 60.5, z0: 45.5, z1: 52.5 } };
+  function inRiver(x, z) {
+    if (x < RIVER.x0 || x > RIVER.x1 || z < RIVER.z0 || z > RIVER.z1) return false;
+    var b = RIVER.bridge;
+    return !(x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1);
+  }
+  function districtAt(x, z) {
+    var best = BR_DISTRICTS[0], bd = 1e9;
+    BR_DISTRICTS.forEach(function (d) {
+      var dd = Math.hypot(x - d.x, z - d.z);
+      if (dd < bd) { bd = dd; best = d; }
+    });
+    return best.name;
+  }
   var SPAWNS = [[-40, -40], [40, -40], [-40, 40], [40, 40], [0, -42], [0, 42], [-42, 0], [42, 0],
                 [-28, -40], [28, 40], [-40, 24], [40, -24]];
+  var BR_SPAWNS = [[-52, -36], [52, -36], [-52, 40], [52, 62], [0, -64], [0, 64],
+                   [-64, -8], [64, 14], [-36, -64], [36, 64], [-64, 26], [64, -24]];
   var BOT_NAMES = ['RAVEN', 'VIPER', 'HAVOC', 'ONYX', 'JACKAL', 'SABLE', 'RAPTOR', 'COBRA', 'WRAITH', 'FALCON'];
   /* v1.5 bot difficulty: reaction delay, burst length, accuracy, damage,
      strafe strength, grenade use. */
@@ -199,12 +286,14 @@
     return { kind: 'solo', teamSize: 1, allies: 0, enemyTeams: 7, total: 8 };
   }
   function sameTeam(a, b) { return a != null && b != null && a === b; }
+  /* Phase 4: zone scaled for the 144m BR map (92 -> 64 -> 44 -> 28
+     -> 16 -> 8), gentler early damage so district rotations survive. */
   function zonePhase(radius) {
-    if (radius > 42) return { phase: 1, damage: 4, wait: 18 };
-    if (radius > 28) return { phase: 2, damage: 7, wait: 16 };
-    if (radius > 16) return { phase: 3, damage: 11, wait: 14 };
-    if (radius > 9) return { phase: 4, damage: 16, wait: 12 };
-    return { phase: 5, damage: 22, wait: 10 };
+    if (radius > 64) return { phase: 1, damage: 3, wait: 22 };
+    if (radius > 44) return { phase: 2, damage: 5, wait: 20 };
+    if (radius > 28) return { phase: 3, damage: 8, wait: 18 };
+    if (radius > 16) return { phase: 4, damage: 12, wait: 15 };
+    return { phase: 5, damage: 18, wait: 12 };
   }
 
   /* ---- VOID STRIKES X Phase 3 ranked (pure, unit-tested) ----
@@ -510,7 +599,7 @@
     var zombie = mode === 'zombie';
     scene = new THREE.Scene();
     scene.background = new THREE.Color(zombie ? 0x0a120a : 0x0b0b12);
-    scene.fog = new THREE.Fog(zombie ? 0x0d140d : 0x14101c, isTouch() ? 30 : 38, isTouch() ? 105 : 145);
+    scene.fog = new THREE.Fog(zombie ? 0x0d140d : 0x14101c, isTouch() ? 34 : 42, isTouch() ? 125 : 185);
     /* gradient sky dome + stars (cheap, one draw call each) */
     (function () {
       var c = document.createElement('canvas'); c.width = 4; c.height = 256;
@@ -545,7 +634,7 @@
     scene.add(sun);
     var redGlow = new THREE.PointLight(0xe10600, 0.9, 90); redGlow.position.set(0, 18, 0); scene.add(redGlow);
 
-    var ground = new THREE.Mesh(new THREE.PlaneGeometry(240, 240),
+    var ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 320),
       new THREE.MeshLambertMaterial({ map: groundTexture(zombie) }));
     ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
     ground.userData.isGround = true; scene.add(ground); S.groundMesh = ground;
@@ -565,16 +654,21 @@
     });
 
     S.obstacleMeshes = [];
-    var windowXforms = [];
+    var windowXforms = [], treeSpots = [], rockSpots = [];
     OBSTACLES.forEach(function (o, i) {
       var kind = o[5];
-      var color = kind === 'building' ? (i % 2 ? 0x23232b : 0x2b2b33) : (kind === 'crate' ? 0x4a3421 : 0x2e2e36);
+      if (kind === 'tree') { treeSpots.push(o); return; } // instanced below
+      if (kind === 'rock') { rockSpots.push(o); return; }
+      var color = kind === 'building' ? (i % 2 ? 0x23232b : 0x2b2b33) :
+        kind === 'warehouse' ? (i % 2 ? 0x2e2620 : 0x38302a) :
+        kind === 'ridge' || kind === 'step' ? 0x3d3833 :
+        kind === 'crate' ? 0x4a3421 : 0x2e2e36;
       var m = new THREE.Mesh(new THREE.BoxGeometry(o[2], o[4], o[3]),
         new THREE.MeshLambertMaterial({ color: color }));
       m.position.set(o[0], o[4] / 2, o[1]);
       m.castShadow = true; m.receiveShadow = true;
       m.userData.obstacle = o; scene.add(m); S.obstacleMeshes.push(m);
-      if (kind === 'building') { // lit windows (instanced below) + roof trim
+      if (kind === 'building' || kind === 'warehouse') { // lit windows + roof trim
         var trim = new THREE.Mesh(new THREE.BoxGeometry(o[2] + 0.15, 0.22, o[3] + 0.15), trimMat);
         trim.position.set(o[0], o[4] + 0.1, o[1]); scene.add(trim);
         for (var wy = 2; wy < o[4] - 1; wy += 2.2) {
@@ -605,8 +699,58 @@
       winInst.instanceMatrix.needsUpdate = true;
       scene.add(winInst);
     }
+    /* Phase 4 nature: trees/rocks as 3 InstancedMeshes total */
+    if (treeSpots.length) {
+      var trunkI = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.24, 2.6, 7),
+        new THREE.MeshLambertMaterial({ color: 0x3a2a1a }), treeSpots.length);
+      var canopyI = new THREE.InstancedMesh(new THREE.ConeGeometry(1.55, 3.4, 9),
+        new THREE.MeshLambertMaterial({ color: zombie ? 0x2a4d1e : 0x1e3d24 }), treeSpots.length);
+      var tm = new THREE.Matrix4();
+      treeSpots.forEach(function (o, ti) {
+        tm.makeTranslation(o[0], 1.3, o[1]); trunkI.setMatrixAt(ti, tm);
+        tm.makeTranslation(o[0], 4.1, o[1]); canopyI.setMatrixAt(ti, tm);
+      });
+      scene.add(trunkI); scene.add(canopyI);
+    }
+    if (rockSpots.length) {
+      var rockI = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0),
+        new THREE.MeshLambertMaterial({ color: 0x4a4642 }), rockSpots.length);
+      var rm = new THREE.Matrix4(), rq = new THREE.Quaternion(),
+          re = new THREE.Euler(), rs = new THREE.Vector3(), rp = new THREE.Vector3();
+      rockSpots.forEach(function (o, ri) {
+        re.set(0, ri * 1.37, 0); rq.setFromEuler(re);
+        rs.set(o[2] / 1.6, o[4] / 1.5, o[3] / 1.6); rp.set(o[0], o[4] / 2.4, o[1]);
+        rm.compose(rp, rq, rs); rockI.setMatrixAt(ri, rm);
+      });
+      scene.add(rockI);
+    }
+    if (mode === 'br') {
+      /* ring roads + river + bridge deck + district signs (flat, cheap) */
+      var roadMat = new THREE.MeshLambertMaterial({ color: 0x1b1b20 });
+      [[0, -52, 118, 7], [0, 52, 118, 7], [-52, 0, 7, 118], [52, 0, 7, 118],
+       [0, 0, 118, 6], [0, 0, 6, 118]].forEach(function (r) {
+        var road = new THREE.Mesh(new THREE.PlaneGeometry(r[2], r[3]), roadMat);
+        road.rotation.x = -Math.PI / 2; road.position.set(r[0], 0.02, r[1]);
+        scene.add(road);
+      });
+      var river = new THREE.Mesh(new THREE.PlaneGeometry(RIVER.x1 - RIVER.x0, RIVER.z1 - RIVER.z0),
+        new THREE.MeshLambertMaterial({ color: 0x14425e, emissive: 0x0a2a44, emissiveIntensity: 0.7,
+          transparent: true, opacity: 0.92 }));
+      river.rotation.x = -Math.PI / 2;
+      river.position.set((RIVER.x0 + RIVER.x1) / 2, 0.04, (RIVER.z0 + RIVER.z1) / 2);
+      scene.add(river);
+      var deck = new THREE.Mesh(new THREE.BoxGeometry(17, 0.14, 6.4),
+        new THREE.MeshLambertMaterial({ color: 0x4a3421 }));
+      deck.position.set(52, 0.07, 49); scene.add(deck);
+      BR_DISTRICTS.forEach(function (d) {
+        if (d.x === 0 && d.z === 0) return;
+        var sign = textSprite(d.name, '#ffd23f');
+        sign.scale.set(11, 2.6, 1); sign.position.set(d.x, 9.5, d.z);
+        scene.add(sign);
+      });
+    }
     /* street lamps: 2 InstancedMeshes (was 16 draw calls), no point lights */
-    var lampSpots = [[-16, -26], [16, -26], [-16, 22], [16, 22], [-34, -14], [34, 12], [0, -40], [0, 40]];
+    var lampSpots = mode === 'br' ? [[-16,-26],[16,-26],[-16,22],[16,22],[-52,-44],[52,-44],[-52,40],[52,40],[0,-58],[0,58],[-58,0],[58,0]] : [[-16, -26], [16, -26], [-16, 22], [16, 22], [-34, -14], [34, 12], [0, -40], [0, 40]];
     var poleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.12, 5.4, 6),
       new THREE.MeshLambertMaterial({ color: 0x1c1c22 }), lampSpots.length);
     var headInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.34, 10, 8),
@@ -648,10 +792,17 @@
   }
 
   /* ---------------- entities ---------------- */
+  function botWeaponRoll(r) {
+    var x = r == null ? Math.random() : r;
+    return x < 0.34 ? 'ar' : x < 0.58 ? 'smg' : x < 0.74 ? 'shotgun' :
+           x < 0.90 ? 'dmr' : 'sniper';
+  }
   function makeBot(opts) {
     var charId = opts.charId || nextBotCharacter();
     var ch = window.VSCharacters.byId(charId);
-    var rig = makeRig(charId, opts.custom, opts.weapon || 'ar'); tagDetailMeshes(rig);
+    var botWeapon = opts.weapon ||
+      ((opts.kind || 'shooter') === 'shooter' ? botWeaponRoll() : 'ar');
+    var rig = makeRig(charId, opts.custom, botWeapon); tagDetailMeshes(rig);
     var mesh = rig.group;
     mesh.position.set(opts.x, opts.y || 0, opts.z);
     var hitbox = new THREE.Mesh(new THREE.BoxGeometry(0.95, 2.05, 0.95),
@@ -672,7 +823,7 @@
       shootTimer: rand(0.6, 1.8), strafeDir: Math.random() < 0.5 ? 1 : -1,
       strafeTimer: rand(1, 2.5), walkPhase: rand(0, 6), meleeTimer: 0,
       moveAxis: opts.moveAxis || 0, baseX: opts.x, baseZ: opts.z, phase: rand(0, 6),
-      damage: opts.damage || 7, respawnTimer: 0,
+      damage: opts.damage || 7, weapon: botWeapon, respawnTimer: 0,
       recoil: 0, flinch: 0, deadT: 0, movingNow: false, reloadAnimT: -1,
       vy: 0, airborne: false, jumpTimer: rand(2.5, 7), burstLeft: 0,
       reactT: 0, hadLos: false, grenadeCd: rand(7, 14),
@@ -890,12 +1041,22 @@
     var c = $('minimap'), x = c.getContext('2d'), W = c.width;
     var toMap = function (v) { return (v + ARENA) / (ARENA * 2) * W; };
     x.fillStyle = 'rgba(8,8,10,.9)'; x.fillRect(0, 0, W, W);
-    x.fillStyle = '#3a3a42';
+    if (S.mode === 'br') { // river strip
+      x.fillStyle = 'rgba(40,110,160,.75)';
+      x.fillRect(toMap(RIVER.x0), toMap(RIVER.z0),
+                 (RIVER.x1 - RIVER.x0) / (ARENA * 2) * W, (RIVER.z1 - RIVER.z0) / (ARENA * 2) * W);
+    }
     OBSTACLES.forEach(function (o) {
+      x.fillStyle = o[5] === 'tree' ? '#2e6b34' : o[5] === 'rock' || o[5] === 'ridge' ? '#6b6259' :
+        o[5] === 'warehouse' ? '#5a4a38' : '#3a3a42';
       x.fillRect(toMap(o[0] - o[2] / 2), toMap(o[1] - o[3] / 2),
                  o[2] / (ARENA * 2) * W, o[3] / (ARENA * 2) * W);
     });
     if (S.mode === 'br') {
+      x.fillStyle = 'rgba(255,210,63,.9)'; x.font = '900 7px Arial'; x.textAlign = 'center';
+      BR_DISTRICTS.forEach(function (d) {
+        x.fillText(d.name, toMap(d.x), toMap(d.z) - 4);
+      });
       x.strokeStyle = '#ff2a1f'; x.lineWidth = 2; x.beginPath();
       x.arc(toMap(S.zone.x), toMap(S.zone.z), S.zone.radius / (ARENA * 2) * W, 0, 6.29); x.stroke();
     }
@@ -1186,7 +1347,7 @@
   function spawnBarrelsAndPickups() {
     S.barrels = []; S.pickups = [];
     if (S.mode === 'multiplayer') return;
-    BARREL_SPOTS.forEach(function (sp) {
+    (S.mode === 'br' ? BARREL_SPOTS.concat([[-48,-42],[48,-42],[-48,44],[58,58],[0,-52],[0,52]]) : BARREL_SPOTS).forEach(function (sp) {
       var mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.25, 14),
         new THREE.MeshLambertMaterial({ color: 0xb00500 }));
       mesh.position.set(sp[0], 0.63, sp[1]); mesh.castShadow = true;
@@ -1197,7 +1358,7 @@
       var bar = { mesh: mesh, hp: 30, alive: true, respawnT: 0, chainT: 0, x: sp[0], z: sp[1] };
       mesh.userData.barrel = bar; S.barrels.push(bar);
     });
-    PICKUP_SPOTS.forEach(function (sp) {
+    (S.mode === 'br' ? PICKUP_SPOTS.concat([[-56,-52,'health'],[56,-48,'ammo'],[-56,54,'ammo'],[56,64,'health']]) : PICKUP_SPOTS).forEach(function (sp) {
       var health = sp[2] === 'health';
       var mesh = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.62),
         new THREE.MeshLambertMaterial({ color: health ? 0x14551f : 0x6b3d05,
@@ -1365,7 +1526,7 @@
     var item = { kind: kind, x: x, z: z, taken: false, phase: rand(0, 6) };
     if (extra) for (var k in extra) item[k] = extra[k];
     if (kind === 'weapon' && !item.weapon)
-      item.weapon = WEAPON_ORDER[Math.floor(Math.random() * 3)];
+      item.weapon = WEAPON_ORDER[Math.floor(Math.random() * WEAPON_ORDER.length)];
     if ((kind === 'helmet' || kind === 'vest') && !item.tier)
       item.tier = 1 + Math.floor(Math.random() * 3);
     item.mesh = makeLootMesh(item);
@@ -1375,13 +1536,19 @@
   var LOOT_SPOTS = [[-34,-34],[-16,-36],[6,-36],[30,-28],[40,-12],[34,8],
     [26,28],[8,38],[-12,36],[-32,24],[-40,8],[-36,-16],[-8,-24],[14,-18],
     [16,4],[-16,2],[-4,16],[10,26],[-26,-8],[24,-4],[0,-6],[-20,34],
-    [38,36],[-42,-30],[42,22],[4,10]];
+    [38,36],[-42,-30],[42,22],[4,10],
+    // Phase 4 districts
+    [-52,-48],[-44,-56],[-62,-38],[-38,-44],[54,-50],[62,-62],[44,-40],
+    [-54,48],[-62,58],[-44,58],[-38,40],[52,62],[62,58],[40,58],[58,36],
+    [0,-60],[0,60],[-60,0],[60,12],[-24,58],[24,-58]];
   function spawnLoot() {
     S.loot = [];
     if (S.mode !== 'br') return;
     var guaranteed = [
       ['weapon',{weapon:'smg'}],['weapon',{weapon:'sniper'}],
       ['weapon',{weapon:'ar'}],['weapon',{weapon:'sniper'}],
+      ['weapon',{weapon:'shotgun'}],['weapon',{weapon:'dmr'}],
+      ['weapon',{weapon:'shotgun'}],['weapon',{weapon:'dmr'}],
       ['scope',{}],['grip',{}],['extmag',{}],['grip',{}],
       ['helmet',{tier:2}],['vest',{tier:2}],['helmet',{tier:3}],['vest',{tier:1}],
       ['medkit',{}],['medkit',{}],['shield',{}],['shield',{}],
@@ -1399,7 +1566,7 @@
       if (pointBlocked(x, z, 1.2)) { x = sp[0]; z = sp[1]; }
       spawnLootItem(g[0], x, z, g[1]);
     });
-    for (var n = 0; n < 9; n++) { // rolled bonus loot
+    for (var n = 0; n < 16; n++) { // rolled bonus loot (bigger map)
       var sp2 = spots[(guaranteed.length + n) % spots.length];
       spawnLootItem(lootRoll(Math.random()),
         clamp(sp2[0] + rand(-3, 3), -ARENA + 2, ARENA - 2),
@@ -1430,7 +1597,8 @@
       if (S.weapon !== item.weapon) switchWeapon(item.weapon);
     } else if (item.kind === 'ammo') {
       S.reserve.ar += 60; S.reserve.smg += 80; S.reserve.sniper += 10;
-      msg = 'AMMO +60 AR / +80 SMG / +10 SNIPER';
+      S.reserve.shotgun += 18; S.reserve.dmr += 24;
+      msg = 'AMMO +60 AR / +80 SMG / +18 SHELLS / +24 DMR / +10 SNIPER';
     } else if (item.kind === 'medkit' || item.kind === 'bandage' || item.kind === 'shield') {
       var cap = item.kind === 'bandage' ? 8 : 5;
       if (inv[item.kind] >= cap) { banner(LOOT_DEFS[item.kind].name + ' FULL', 1100); return; }
@@ -1477,6 +1645,7 @@
     S.inventory.shield = Math.min(5, S.inventory.shield + 1);
     S.grenades = Math.min(5, S.grenades + 1);
     S.reserve.ar += 60; S.reserve.smg += 80; S.reserve.sniper += 10;
+    S.reserve.shotgun += 18; S.reserve.dmr += 24;
     if (S.gear.vest < 3) S.gear.vest = 3;
     if (S.gear.helmet < 2) S.gear.helmet = 2;
     var att = !S.attachments[S.weapon].extmag ? 'extmag' :
@@ -1694,10 +1863,12 @@
     return { group: g, wheels: wheels, bodyMat: bodyMat, headlight: head };
   }
   var VEHICLE_SPOTS = [[-15, 2, 0.6], [16, -15, -0.8], [0, 36, 3.1]];
+  var BR_VEHICLE_SPOTS = [[-15, 2, 0.6], [16, -15, -0.8], [0, 36, 3.1],
+                          [-46, -34, 1.2], [46, 34, -2.2], [-46, 34, 0.4]];
   function spawnVehicles() {
     S.vehicles = [];
     if (['br', 'tdm', 'survival'].indexOf(S.mode) < 0) return;
-    VEHICLE_SPOTS.forEach(function (sp) {
+    (S.mode === 'br' ? BR_VEHICLE_SPOTS : VEHICLE_SPOTS).forEach(function (sp) {
       var built = makeVehicleMesh();
       built.group.position.set(sp[0], 0, sp[1]);
       built.group.rotation.y = sp[2];
@@ -1975,7 +2146,7 @@
     var dur = w.reload * (S.character.reload || 1) *
       (S.character.id === 'blaze' && S.abilityT > 0 ? 0.6 : 1);
     S.reloading = true; S.reloadStart = performance.now(); S.reloadDur = dur;
-    window.VSAudio.reload(); updateHUD();
+    window.VSAudio.reload(S.weapon); updateHUD();
     var match = S, weapon = S.weapon;
     setTimeout(function () {
       if (S !== match) return;
@@ -1989,7 +2160,9 @@
   }
   function switchWeapon(id) {
     if (!S || S.weapon === id || !WEAPONS[id] || S.switchT > 0 || S.drop.active || S.driving) return;
-    S.weapon = id; S.reloading = false; S.switchT = 0.38; S.recoil = 0.65; // raise/lower anim, can't fire
+    S.weapon = id; S.reloading = false;
+    S.switchDur = id === 'shotgun' ? 0.52 : id === 'dmr' ? 0.46 : id === 'sniper' ? 0.5 : 0.38;
+    S.switchT = S.switchDur; S.recoil = 0.65; // raise/lower anim, can't fire
     if (S.player.rig) window.VSCharacters.setWeapon(S.player.rig, id, S.customization.weaponSkin);
     window.VSAudio.click(); updateHUD();
   }
@@ -2083,7 +2256,7 @@
     if (now - S.lastShot > 420) { S.shotIndex = 0; S.bloomRad = 0; } // burst reset: first-shot accuracy
     S.lastShot = now; S.ammo[S.weapon]--; S.shots++;
     S.recoil = 1; S.emoteT = 0;
-    window.VSAudio.shoot(S.weapon); haptic(S.weapon === 'sniper' ? 30 : 6);
+    window.VSAudio.shoot(S.weapon); haptic(S.weapon === 'sniper' || S.weapon === 'shotgun' ? 30 : S.weapon === 'dmr' ? 16 : 6);
 
     /* recoil pattern (learnable) + smooth recovery in update() */
     var pat = recoilOffset(w, S.shotIndex);
@@ -2110,6 +2283,8 @@
     var right = new THREE.Vector3().crossVectors(camDir, camera.up).normalize();
     var up = new THREE.Vector3().crossVectors(right, camDir).normalize();
     var gauss = function () { return (Math.random() + Math.random() + Math.random()) / 1.5 - 1; };
+    var pellets = w.pellets || 1;
+    for (var pelletI = 0; pelletI < pellets; pelletI++) {
     var dir = camDir.clone()
       .addScaledVector(right, gauss() * spread)
       .addScaledVector(up, gauss() * spread).normalize();
@@ -2143,7 +2318,7 @@
     if (S.flash) {
       S.flash.position.copy(gunPos); S.flash.visible = true;
       S.flash.material.opacity = 0.95;
-      S.flash.scale.setScalar(S.weapon === 'sniper' ? 1.5 : 0.85);
+      S.flash.scale.setScalar(S.weapon === 'sniper' ? 1.5 : S.weapon === 'shotgun' ? 1.35 : S.weapon === 'dmr' ? 1.1 : 0.85);
       S.flashT = 0.045;
     }
 
@@ -2180,7 +2355,7 @@
       burst(endPoint, 0xffc46b, 6);
       var o = world.obstacle;
       var thickness = (world.exitDist || world.dist) - world.dist;
-      if (first && o && o[5] !== 'building' && thickness < 2.6 &&
+      if (first && o && ['building','warehouse','ridge','rock','tree'].indexOf(o[5]) < 0 && thickness < 2.6 &&
           first.dist > world.dist && first.dist < world.dist + 14) {
         hitInfo = first; penFactor = 0.55; // through crate/wall: reduced damage
         endPoint = new THREE.Vector3(first.point.x, first.point.y, first.point.z);
@@ -2201,6 +2376,7 @@
       }
       applyShotHit(hitInfo, dmg, headshot);
     }
+    } // pellets
     if (S.ammo[S.weapon] === 0) setTimeout(reload, 250);
     updateHUD();
   }
@@ -2276,13 +2452,24 @@
       if (S.driving) hitChance *= clamp(1 - Math.abs(S.driving.speed) / 34, 0.3, 0.85);
       if (S.character.id === 'ghost' && S.abilityT > 0) hitChance *= 0.55;
     }
+    var bw = WEAPONS[bot.weapon || 'ar'];
+    if (bot.weapon === 'shotgun') hitChance = clamp(hitChance * (dist < 12 ? 1.5 : 0.45), 0.03, 0.8);
+    if (bot.weapon === 'dmr' || bot.weapon === 'sniper') hitChance *= 0.82;
     var hit = Math.random() < hitChance;
     var to = targetPos.clone();
     if (!hit) to.add(new THREE.Vector3(rand(-2.2, 2.2), rand(-0.6, 1.4), rand(-2.2, 2.2)));
     tracer(from, to, bot.team === 'ally' ? 0x7dd7ff : 0xff7a4d);
-    if (dist < 55) window.VSAudio.enemyShoot();
+    if (bot.weapon === 'shotgun') // pellet spread tracers
+      for (var pi = 0; pi < 4; pi++)
+        tracer(from, to.clone().add(new THREE.Vector3(rand(-1.4, 1.4), rand(-0.7, 0.7), rand(-1.4, 1.4))), 0xffb03d);
+    if (dist < 70) window.VSAudio.enemyShoot();
     if (hit) {
-      var bdmg = (bot.damage + rand(0, 4)) * diff().dmg * (damageAtRange('ar', dist) / 18);
+      var weaponMult = bot.weapon === 'shotgun'
+        ? pelletDamage('shotgun', dist, dist < 8 ? 5 : dist < 15 ? 3 : 1) / 18
+        : bot.weapon === 'dmr' ? (damageAtRange('dmr', dist) / 42) * 1.9
+        : bot.weapon === 'sniper' ? 2.6
+        : damageAtRange(bot.weapon || 'ar', dist) / 18;
+      var bdmg = (bot.damage + rand(0, 4)) * diff().dmg * weaponMult;
       if (targetBot) damageBot(targetBot, bdmg, false, bot.name);
       else damagePlayer(bdmg, bot.name, bot.mesh.position);
     }
@@ -2343,7 +2530,7 @@
       var ddx = bot.landX - pos.x, ddz = bot.landZ - pos.z;
       var dd = Math.hypot(ddx, ddz) || 0.001;
       bot.yaw = Math.atan2(ddx, ddz); bot.mesh.rotation.y = bot.yaw;
-      if (!bot.chute && pos.y < 34) { bot.chute = true; if (bot.canopy) bot.canopy.visible = true; }
+      if (!bot.chute && pos.y < 42) { bot.chute = true; if (bot.canopy) bot.canopy.visible = true; }
       var fall = bot.chute ? 5.6 : 17;
       var steer = bot.chute ? 6.5 : 10;
       pos.x += (ddx / dd) * Math.min(steer, dd * 0.55) * dt;
@@ -2444,7 +2631,7 @@
         if (bot.zoneTick > 1) { bot.zoneTick = 0; damageBot(bot, zonePhase(S.zone.radius).damage, false, 'THE ZONE'); if (!bot.alive) return; }
       }
     }
-    var desired = bot.kind === 'zombie' ? 1.35 : 16;
+    var desired = bot.kind === 'zombie' ? 1.35 : bot.weapon === 'shotgun' ? 7 : bot.weapon === 'smg' ? 12 : bot.weapon === 'dmr' ? 26 : bot.weapon === 'sniper' ? 34 : 16;
     var moveX = 0, moveZ = 0;
     var gdx = goalX - pos.x, gdz = goalZ - pos.z, gd = Math.hypot(gdx, gdz) || 0.001;
     if (followPlayer || bot.kind === 'zombie' || dist > desired + 3 || (S.mode === 'br' && goalX === S.zone.x)) {
@@ -2503,7 +2690,8 @@
         else damagePlayer(bot.damage * diff().dmg, 'ZOMBIE', bot.mesh.position);
       }
     } else {
-      var los = !followPlayer && dist < 52 && !losBlocked(pos.x, pos.z, targetPos.x, targetPos.z) && (bot.team !== 'ally' || !!targetBot);
+      var losRange = bot.weapon === 'dmr' || bot.weapon === 'sniper' ? 78 : bot.weapon === 'shotgun' ? 30 : 52;
+      var los = !followPlayer && dist < losRange && !losBlocked(pos.x, pos.z, targetPos.x, targetPos.z) && (bot.team !== 'ally' || !!targetBot);
       if (los && !bot.hadLos) bot.reactT = diff().react * rand(0.75, 1.3); // reaction time
       bot.hadLos = los;
       if (bot.reactT > 0) bot.reactT -= dt;
@@ -2511,7 +2699,10 @@
       if (bot.shootTimer <= 0 && bot.reactT <= 0) {
         if (los) {
           botShoot(bot, targetPos, targetBot);
-          if (bot.burstLeft > 0) { bot.burstLeft--; bot.shootTimer = 0.14; }
+          if (bot.weapon === 'shotgun') { bot.burstLeft = 0; bot.shootTimer = rand(0.95, 1.5); }
+          else if (bot.weapon === 'dmr') { bot.burstLeft = 0; bot.shootTimer = rand(0.75, 1.25); }
+          else if (bot.weapon === 'sniper') { bot.burstLeft = 0; bot.shootTimer = rand(1.6, 2.4); }
+          else if (bot.burstLeft > 0) { bot.burstLeft--; bot.shootTimer = bot.weapon === 'smg' ? 0.09 : 0.14; }
           else {
             bot.burstLeft = diff().burst - 1;
             bot.shootTimer = rand(diff().burstGap[0], diff().burstGap[1]) *
@@ -2598,27 +2789,31 @@
         makeBot({ name: 'ALLY-' + BOT_NAMES[nameI++], team: 'ally', teamId: 0, kind: 'shooter',
           custom: { outfit: 'stealth', weaponSkin: 'frost' },
           speed: rand(4.0, 4.7), damage: 7,
-          x: asp[0] + rand(-8, 8), z: asp[1] + rand(-8, 8), y: rand(76, 92),
+          x: asp[0] + rand(-8, 8), z: asp[1] + rand(-8, 8), y: rand(108, 124),
           landX: asp[0], landZ: asp[1], dropping: true });
       }
-      // enemy teams scattered around the city
+      // enemy teams scattered across the districts (away from player)
+      var farSpawns = BR_SPAWNS.filter(function (sp) {
+        return Math.hypot(sp[0] - S.player.mesh.position.x,
+                          sp[1] - S.player.mesh.position.z) > 38;
+      });
       for (var t = 0; t < plan.enemyTeams; t++) {
-        var base = SPAWNS[(t + 1) % SPAWNS.length];
+        var base = farSpawns[t % farSpawns.length] || BR_SPAWNS[(t + 1) % BR_SPAWNS.length];
         for (var m = 0; m < plan.teamSize; m++) {
           var esp = dropSpot(base[0], base[1]);
           makeBot({ name: BOT_NAMES[nameI++ % BOT_NAMES.length], team: 'enemy',
             teamId: t + 1, kind: 'shooter',
             speed: rand(3.5, 4.5), damage: 6.5,
-            x: esp[0] + rand(-9, 9), z: esp[1] + rand(-9, 9), y: rand(72, 96),
+            x: esp[0] + rand(-9, 9), z: esp[1] + rand(-9, 9), y: rand(104, 128),
             landX: esp[0], landZ: esp[1], dropping: true });
         }
       }
-      S.zone = { x: 0, z: 0, radius: 62, target: 62, timer: 20, phase: 1 };
+      S.zone = { x: 0, z: 0, radius: 92, target: 92, timer: 24, phase: 1 };
       var wall = new THREE.Mesh(
         new THREE.CylinderGeometry(1, 1, 26, 48, 1, true),
         new THREE.MeshBasicMaterial({ color: 0xe10600, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
       wall.position.y = 13; scene.add(wall); S.zoneWall = wall;
-      banner('🪂 BATTLE ROYALE ' + plan.kind.toUpperCase() + ' — DROP!', 2600);
+      banner('🪂 BATTLE ROYALE ' + plan.kind.toUpperCase() + ' — 5 DISTRICTS, DROP!', 2600);
     } else if (mode === 'tdm') {
       for (i = 0; i < 3; i++)
         makeBot({ name: 'ALLY-' + BOT_NAMES[i], team: 'ally', kind: 'shooter',
@@ -2646,6 +2841,7 @@
 
   function start(mode, opts) {
     stopLoop();
+    setArenaForMode(mode); // Phase 4: BR gets the big map
     var character = opts.character;
     S = {
       mode: mode, brTeam: opts.brTeam || 'solo', running: true, paused: false, ended: false,
@@ -2655,12 +2851,13 @@
       settings: opts.settings, playerName: opts.playerName || 'PLAYER',
       mp: opts.mp || null, bots: [], remotes: {}, effects: [],
       weapon: opts.startWeapon || 'ar',
-      ammo: { ar: WEAPONS.ar.mag, smg: WEAPONS.smg.mag, sniper: WEAPONS.sniper.mag },
+      ammo: { ar: WEAPONS.ar.mag, smg: WEAPONS.smg.mag, sniper: WEAPONS.sniper.mag,
+              shotgun: WEAPONS.shotgun.mag, dmr: WEAPONS.dmr.mag },
       reloading: false, lastShot: 0, shots: 0, hits: 0,
       kills: 0, deaths: 0, score: 0, teamScore: 0, enemyScore: 0,
       wave: 1, waveTimer: 0, timeLeft: 0, respawnTimer: 0,
       yaw: Math.PI, pitch: 0, vy: 0, grounded: true, sprinting: false,
-      walkPhase: 0, stepTimer: 0, zone: { x: 0, z: 0, radius: 62 },
+      walkPhase: 0, stepTimer: 0, zone: { x: 0, z: 0, radius: 92 }, switchDur: 0.38,
       startedAt: performance.now(), stateTimer: 0, minimapTimer: 0,
       character: character,
       customization: window.VSCharacters.normalizeCustom(opts.customization),
@@ -2673,8 +2870,8 @@
       grenades: 2, grenadeProjectiles: [], barrels: [], pickups: [], casings: [],
       /* Phase 2 in-match inventory / loot / vehicle state */
       inventory: { medkit: 0, bandage: 1, shield: 0 },
-      reserve: { ar: 90, smg: 120, sniper: 15 },
-      attachments: { ar: {}, smg: {}, sniper: {} },
+      reserve: { ar: 90, smg: 120, sniper: 15, shotgun: 24, dmr: 40 },
+      attachments: { ar: {}, smg: {}, sniper: {}, shotgun: {}, dmr: {} },
       gear: { helmet: 0, vest: 0 },
       loot: [], vehicles: [], driving: null, airdrop: null, airdropT: 42,
       healCast: null, inventoryOpen: false, suppressPause: false,
@@ -2711,14 +2908,15 @@
     charCycle = [];
     var rig = makeRig(character.id, S.customization, S.weapon);
     var mesh = rig.group;
-    var spawn = mode === 'multiplayer' && opts.spawn ? opts.spawn : SPAWNS[0];
+    var spawn = mode === 'multiplayer' && opts.spawn ? opts.spawn :
+      mode === 'br' ? BR_SPAWNS[Math.floor(Math.random() * BR_SPAWNS.length)] : SPAWNS[0];
     mesh.position.set(spawn[0], 0, spawn[1]);
     mesh.add(textSprite(S.playerName, '#ffffff'));
     scene.add(mesh);
     S.player.mesh = mesh; S.player.rig = rig;
     S.player.canopy = makeCanopy(0xe10600); mesh.add(S.player.canopy);
     if (mode === 'br') {
-      mesh.position.y = 85;
+      mesh.position.y = 120; // Phase 4: higher drop over the big map
       S.drop.active = true; S.drop.chute = false; S.drop.vy = -6;
       S.grounded = false; S.pitch = -0.28;
     }
@@ -2869,7 +3067,8 @@
       S.drop.active ? (S.drop.chute ? 8.5 : 14) : p.downed ? 1.7 : p.speed * (S.sprinting ? 1.45 : 1) * (aiming ? 0.55 : 1) *
       (S.crouching && !S.sliding ? (S.character.id === 'shadow' ? 0.78 : 0.55) : 1) *
       (S.character.id === 'ghost' && S.abilityT > 0 ? 1.25 : 1) *
-      (S.character.id === 'nova' && S.abilityT > 0 ? 1.20 : 1);
+      (S.character.id === 'nova' && S.abilityT > 0 ? 1.20 : 1) *
+      (S.mode === 'br' && S.grounded && inRiver(pos.x, pos.z) ? 0.55 : 1); // wading
     var fx = Math.sin(S.yaw), fz = Math.cos(S.yaw);
     var rx = -Math.cos(S.yaw), rz = Math.sin(S.yaw);
     var inLen = Math.hypot(fwd, strafe);
@@ -3016,7 +3215,7 @@
       window.VSCharacters.animate(p.rig, {
         state: pState, speed: S.moveSpeedNow,
         phaseAdvance: S.moveSpeedNow > 0.4 ? dt * S.moveSpeedNow * 2.15 : 0,
-        aiming: aiming && !S.driving, recoil: Math.max(S.recoil, S.switchT > 0 ? Math.sin(S.switchT / 0.38 * Math.PI) * 0.9 : 0), crouch: S.crouching || !!S.driving,
+        aiming: aiming && !S.driving, recoil: Math.max(S.recoil, S.switchT > 0 ? Math.sin(S.switchT / (S.switchDur || 0.38) * Math.PI) * 0.9 : 0), crouch: S.crouching || !!S.driving,
         airborne: !S.grounded, emote: S.customization.emote,
         reloadT: S.reloading ? Math.min(1, (performance.now() - S.reloadStart) / S.reloadDur) : -1
       }, dt);
@@ -3228,10 +3427,10 @@
       var z = S.zone;
       if (!S.drop.active) z.timer -= dt;
       if (z.timer <= 0 && z.target > 8) {
-        z.target = z.target > 42 ? 42 : z.target > 28 ? 28 : z.target > 16 ? 16 : 8;
+        z.target = z.target > 64 ? 64 : z.target > 44 ? 44 : z.target > 28 ? 28 : z.target > 16 ? 16 : 8;
         z.phase = zonePhase(z.target).phase;
-        z.x = clamp(z.x + rand(-9, 9), -22, 22);
-        z.z = clamp(z.z + rand(-9, 9), -22, 22);
+        z.x = clamp(z.x + rand(-12, 12), -30, 30);
+        z.z = clamp(z.z + rand(-12, 12), -30, 30);
         z.timer = zonePhase(z.target).wait;
         banner('⚠ ZONE PHASE ' + z.phase + ' — SHRINKING', 2200);
         window.VSAudio.grenadeWarn();
@@ -3372,6 +3571,8 @@
       if (e.code === 'Digit1') switchWeapon('ar');
       if (e.code === 'Digit2') switchWeapon('smg');
       if (e.code === 'Digit3') switchWeapon('sniper');
+      if (e.code === 'Digit4') switchWeapon('shotgun');
+      if (e.code === 'Digit5') switchWeapon('dmr');
       if (e.code === 'KeyP') togglePause();
     });
     document.addEventListener('keyup', function (e) {
@@ -3690,7 +3891,11 @@
   }
 
   window.VSGame = {
-    WEAPONS: WEAPONS, OBSTACLES: OBSTACLES, ARENA: ARENA,
+    WEAPONS: WEAPONS, WEAPON_ORDER: WEAPON_ORDER,
+    get OBSTACLES() { return OBSTACLES; },
+    get ARENA() { return ARENA; },
+    BASE_OBSTACLES: BASE_OBSTACLES, BR_EXTRA_OBSTACLES: BR_EXTRA_OBSTACLES,
+    BR_DISTRICTS: BR_DISTRICTS, BR_ARENA: BR_ARENA, BASE_ARENA: BASE_ARENA,
     init: function (cb) { callbacks = cb || {}; bindInput(); },
     start: start,
     isTouch: isTouch,
@@ -3709,7 +3914,13 @@
              healAmount: healAmount, vehicleStep: vehicleStep,
              runOverDamage: runOverDamage,
              ranked: window.VSRanked, rankTier: rankTier,
-             rpDelta: rpDelta, applyRp: applyRp }, 
+             rpDelta: rpDelta, applyRp: applyRp,
+             pelletDamage: pelletDamage, botWeaponRoll: botWeaponRoll,
+             setArenaForMode: setArenaForMode, inRiver: inRiver,
+             districtAt: districtAt, BR_DISTRICTS: BR_DISTRICTS,
+             BR_SPAWNS: BR_SPAWNS, LOOT_SPOTS: LOOT_SPOTS,
+             getArena: function () { return ARENA; },
+             getObstacles: function () { return OBSTACLES; } }, 
     requestLock: function () {
       if (!isTouch()) lockPointer(); else $('lockPrompt').classList.add('hidden');
     },
