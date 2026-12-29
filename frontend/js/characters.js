@@ -77,6 +77,15 @@
       ability: { name: 'OVERDRIVE', cd: 24, dur: 5,
         desc: 'For 5s: 25% faster fire rate and 40% faster reloads.' },
       stance: { lean: 0.09, swing: 1.1, idle: 1.5 } },
+    { id: 'wraith', name: 'WRAITH', role: 'VOID INFILTRATOR', price: 1100,
+      hp: 88, speed: 1.16, armor: 0.02, aim: 0.86, stealth: 0.58, reload: 0.92,
+      css: '#18b8a6', accent: 0x2ee6c8, skin: 0x6e4a35, hair: 'bun', hairColor: 0x06231f,
+      build: { h: 1.0, shoulder: 0.84, torso: 0.80, hips: 0.88, female: true },
+      outfit: 'wraith', mask: 'visor', helmet: 'hood',
+      desc: 'A teal-lit infiltrator who slips through sightlines like smoke. Fragile, precise, and nearly invisible while her veil is up.',
+      ability: { name: 'VOID VEIL', cd: 24, dur: 4,
+        desc: 'For 4s: +18% move speed, enemy bots are far less accurate against you, and your footsteps go silent.' },
+      stance: { lean: 0.13, swing: 1.05, idle: 0.45 } },
     { id: 'shadow', name: 'SHADOW', role: 'SILENT WARRIOR', price: 800,
       hp: 92, speed: 1.14, armor: 0.04, aim: 0.88, stealth: 0.65, reload: 1.0,
       css: '#3d4451', accent: 0xc40500, skin: 0x8f6242, hair: 'bun', hairColor: 0x0c0c10,
@@ -113,6 +122,8 @@
       bio: 'The fastest commando in the VOID, NOVA treats crossfire as a suggestion. Her void-dash breaks tracking, angles and morale in a single burst. By the time a squad re-aims, she is already inside their formation with her SMG singing.' },
     blaze:   { rarity: 'RARE', weapon: 'ar',
       bio: 'First through the door, last to stop firing. BLAZE\'s overdrive rig spins his rifle and hands to a blur, turning every breach into a firestorm. Reckless on paper, surgical in practice — the scorch marks are always on the enemy side.' },
+    wraith:  { rarity: 'MYTHIC', weapon: 'dmr',
+      bio: 'WRAITH was a courier in the flooded districts who learned every blind corner by heart. Her void veil bends attention away from her silhouette while she repositions with a marksman rifle. Squads swear she teleports; she simply knows where nobody looks.' },
     shadow:  { rarity: 'LEGENDARY', weapon: 'sniper',
       bio: 'A silent warrior who crouch-walks at near-full speed and strikes from darkness. SHADOW\'s longshot speaks once, from nowhere, and the shadow strike that follows hits harder than any round should. You will not hear the shot that ends you.' }
   };
@@ -134,7 +145,8 @@
     toxic:   { name: 'TOXIC',       primary: 0x305214, secondary: 0x16220e, pants: 0x24351a, accent: 0x7ac74f },
     royal:   { name: 'VOID ROYAL',  primary: 0x43306b, secondary: 0x1d1733, pants: 0x2a2044, accent: 0x9a86d8 },
     crimson: { name: 'CRIMSON',     primary: 0x6e1220, secondary: 0x241016, pants: 0x30161e, accent: 0xb3122e },
-    ember:   { name: 'EMBER',       primary: 0x6e2a10, secondary: 0x251812, pants: 0x2e2018, accent: 0xd95d0f }
+    ember:   { name: 'EMBER',       primary: 0x6e2a10, secondary: 0x251812, pants: 0x2e2018, accent: 0xd95d0f },
+    wraith:  { name: 'VOID VEIL',   primary: 0x0d3d3a, secondary: 0x0a1518, pants: 0x12262a, accent: 0x2ee6c8 }
   };
   var WEAPON_SKINS = {
     void:    { name: 'VOID STEEL', body: 0x2e3138, accent: 0x8f1d16, glow: 0xd81f14 },

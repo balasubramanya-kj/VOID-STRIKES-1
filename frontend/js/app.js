@@ -1,5 +1,5 @@
 /* VOID STRIKES X — lobby, profile, character selection/customization,
-   settings, multiplayer client (v2.3 bigger BR map + shotgun/DMR + skins) */
+   settings, multiplayer client (v2.4 missions + day/night weather + WRAITH + MVP) */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -45,12 +45,13 @@
     invertY: false, mute: false,
     difficulty: 'normal', gyro: 'off', gyroSens: 1, gyroInvertY: false,
     autoFire: false, showFps: true, btnSize: 100, btnOpacity: 92,
-    leftHand: false, submitLeaderboard: true });
+    leftHand: false, submitLeaderboard: true, weatherCycle: true });
   /* v1.7: old stored settings have no graphics key -> Auto (smooth) */
   if (!settings.graphics) settings.graphics = 'auto';
   if (!settings.fpsTarget) settings.fpsTarget = 60;
   if (!settings.resolution) settings.resolution = 100;
   if (settings.submitLeaderboard == null) settings.submitLeaderboard = true;
+  if (settings.weatherCycle == null) settings.weatherCycle = true;
   function saveProfile() { try { localStorage.setItem('vs1_profile', JSON.stringify(profile)); } catch (e) {} }
   function saveSettings() { try { localStorage.setItem('vs1_settings', JSON.stringify(settings)); } catch (e) {} }
   function character() { return window.VSCharacters.byId(profile.character); }
@@ -78,6 +79,7 @@
         profile.unlocked.indexOf(profile.character) < 0) profile.unlocked.push(profile.character);
     if (!CHARACTERS.some(function (c) { return c.id === profile.character; }) ||
         profile.unlocked.indexOf(profile.character) < 0) profile.character = 'raven';
+    if (window.VSMissions) window.VSMissions.ensure(profile);
     saveProfile();
   })();
   function level() { return Math.floor(profile.xp / 500) + 1; }
@@ -345,6 +347,7 @@
     $('setBtnOpacity').value = settings.btnOpacity || 92;
     $('setLeftHand').checked = !!settings.leftHand;
     if ($('setSubmitLeaderboard')) $('setSubmitLeaderboard').checked = settings.submitLeaderboard !== false;
+    if ($('setWeatherCycle')) $('setWeatherCycle').checked = settings.weatherCycle !== false;
     applyTouchSettings();
     var labels = function () {
       $('sensVal').textContent = '×' + Number(settings.sensitivity).toFixed(1);
@@ -448,6 +451,10 @@
     if ($('setSubmitLeaderboard')) $('setSubmitLeaderboard').addEventListener('change', function () {
       settings.submitLeaderboard = $('setSubmitLeaderboard').checked; saveSettings();
     });
+    if ($('setWeatherCycle')) $('setWeatherCycle').addEventListener('change', function () {
+      settings.weatherCycle = $('setWeatherCycle').checked; saveSettings();
+      window.VSAudio.unlock(); window.VSAudio.uiConfirm();
+    });
     $('resetStatsBtn').addEventListener('click', function () {
       if (!confirm('Reset your VOID STRIKES X profile, stats and selections?')) return;
       profile = { name: 'PLAYER', xp: 0, kills: 0, matches: 0, wins: 0, rp: 0,
@@ -456,7 +463,9 @@
                   coins: 600, unlocked: ['raven'], unlockedSkins: FREE_SKINS.slice(), custom: {}, mastery: {} };
       viewIndex = CHARACTERS.findIndex(function (c) { return c.id === 'raven'; });
       saveProfile(); $('setName').value = profile.name;
-      renderCards(); renderProfile(); renderCharacterScreen();
+      if (window.VSMissions) window.VSMissions.ensure(profile);
+      saveProfile();
+      renderCards(); renderProfile(); renderCharacterScreen(); renderMissions();
     });
   }
 
@@ -521,8 +530,23 @@
       mst.xp += result.kills * 25 + (result.won ? 100 : 30);
       if (!profile.mastery) profile.mastery = {};
       profile.mastery[matchCharacterId] = mst;
-      saveProfile(); renderProfile();
+      var missionsDone = window.VSMissions
+        ? window.VSMissions.applyResult(profile, result) : [];
+      saveProfile(); renderProfile(); renderMissions();
       showRpResult(rpChange, result);
+      if (missionsDone.length) {
+        var mbox = $('endStats');
+        if (mbox) {
+          var mel = document.createElement('div');
+          mel.className = 'stat-box mission-done';
+          mel.innerHTML = '<b>🎯 ' + missionsDone.length + ' MISSION' +
+            (missionsDone.length > 1 ? 'S' : '') + ' COMPLETE</b><span>' +
+            missionsDone.map(function (m) {
+              return m.name + ' (🪙' + m.coins + ' +' + m.rp + ' RP)';
+            }).join(' · ') + ' — claim in lobby MISSIONS</span>';
+          mbox.appendChild(mel);
+        }
+      }
       submitLeaderboard();
     },
     onRestart: function () {
@@ -538,7 +562,7 @@
     onQuit: function () {
       $('gameWrap').classList.add('hidden');
       $('lobby').classList.remove('hidden');
-      bgRunning = true; animateBg(); renderProfile();
+      bgRunning = true; animateBg(); renderProfile(); renderMissions();
     }
   });
 
@@ -546,7 +570,7 @@
   /* ---------- v1.3 public share / invite / online count ---------- */
   var GAME_URL = (location.protocol === 'http:' || location.protocol === 'https:')
     ? location.origin + '/' : 'https://void-strikes-1.onrender.com/';
-  var SHARE_TEXT = '🔥 VOID STRIKES X — free 3D shooter in your browser! Battle Royale, online rooms, 8 operators. NO MERCY. NO LIMITS. ONLY SURVIVAL. Play: ' + GAME_URL;
+  var SHARE_TEXT = '🔥 VOID STRIKES X — free 3D shooter in your browser! Battle Royale, online rooms, 9 operators. NO MERCY. NO LIMITS. ONLY SURVIVAL. Play: ' + GAME_URL;
   function copyText(text, btn, doneLabel) {
     function done() {
       if (!btn) return;
@@ -778,6 +802,59 @@
        location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
       .catch(function () { /* install is a bonus; never break the game */ });
+  }
+
+
+  /* ---------- Phase 5 daily / weekly missions ---------- */
+  function escapeHtmlMission(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+  function renderMissions() {
+    if (!window.VSMissions) return;
+    var m = window.VSMissions.ensure(profile);
+    var claimable = 0;
+    ['daily', 'weekly'].forEach(function (scope) {
+      var grid = $(scope === 'daily' ? 'missionDaily' : 'missionWeekly');
+      if (!grid) return;
+      grid.innerHTML = window.VSMissions.DEFS[scope].map(function (def) {
+        var e = m[scope][def.id];
+        var done = e.progress >= def.target;
+        if (done && !e.claimed) claimable++;
+        var pct = Math.round(e.progress / def.target * 100);
+        var btn = e.claimed
+          ? '<button class="btn-mini mission-claim" disabled>✓ CLAIMED</button>'
+          : done
+            ? '<button class="btn-mini mission-claim ready" data-claim-scope="' + scope +
+              '" data-claim-id="' + def.id + '">CLAIM 🪙' + def.coins + ' +' + def.rp + ' RP</button>'
+            : '<button class="btn-mini mission-claim" disabled>🪙' + def.coins + ' +' + def.rp + ' RP</button>';
+        return '<div class="mission-card' + (done && !e.claimed ? ' complete' : '') +
+          (e.claimed ? ' claimed' : '') + '">' +
+          '<div class="mission-name">' + def.icon + ' ' + escapeHtmlMission(def.name) + '</div>' +
+          '<div class="mission-bar"><div style="width:' + pct + '%"></div></div>' +
+          '<div class="mission-meta"><span>' + e.progress + ' / ' + def.target +
+          (def.unit || '') + '</span>' + btn + '</div></div>';
+      }).join('');
+    });
+    var dd = $('missionDailyDate'); if (dd) dd.textContent = '· ' + m.dailyKey;
+    var wd = $('missionWeeklyDate'); if (wd) wd.textContent = '· week of ' + m.weeklyKey;
+    var cb = $('missionClaimable');
+    if (cb) cb.textContent = claimable ? '🎁 ' + claimable + ' REWARD' + (claimable > 1 ? 'S' : '') + ' READY' : '';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-claim-id]'), function (btn) {
+      btn.onclick = function () {
+        var reward = window.VSMissions.claim(profile,
+          btn.getAttribute('data-claim-scope'), btn.getAttribute('data-claim-id'));
+        if (!reward) { renderMissions(); return; }
+        saveProfile(); renderProfile(); renderMissions();
+        window.VSAudio.unlock(); window.VSAudio.uiConfirm();
+        var msg = $('missionMsg');
+        if (msg) msg.textContent = '🎁 Claimed ' + reward.name + ' — +🪙' +
+          reward.coins + ' coins, +' + reward.rp + ' RP. Balance: 🪙' +
+          profile.coins + ' · ' + profile.rp + ' RP (' + rank().name + ').';
+        submitLeaderboard();
+      };
+    });
   }
 
   /* ---------- Phase 3 ranked result + leaderboard ---------- */
@@ -1622,7 +1699,7 @@
     window.VSAudio.unlock(); window.VSAudio.setSettings(settings);
   }, { once: true });
   window.VSAudio.setSettings(settings);
-  renderCards(); renderProfile(); bindSettings(); drawMapPreview(); animateBg(); fetchLeaderboard();
+  renderCards(); renderProfile(); renderMissions(); bindSettings(); drawMapPreview(); animateBg(); fetchLeaderboard();
 
   /* App shortcuts: ?go=modes|multiplayer|characters opens that panel. */
   (function () {

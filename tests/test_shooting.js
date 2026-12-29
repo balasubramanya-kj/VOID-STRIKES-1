@@ -230,4 +230,124 @@ wh = T.rayVsWorld({ x: -58, y: 1.25, z: -40 }, { x: 0, y: 0, z: -1 }, 60, 0);
 assert(!wh || !wh.obstacle, 'no warehouse on base map');
 console.log('PASS Phase 4 BR map bounds / districts / river / mode isolation');
 
-console.log('\nALL SHOOTING + PHASE 2 + PHASE 3 + PHASE 4 LOGIC TESTS PASSED');
+// --- Phase 5 missions ---
+const M = T.missions;
+assert(M && M.DEFS.daily.length === 5 && M.DEFS.weekly.length === 6);
+assert.strictEqual(M.dateKey(new Date(2026, 11, 29)), '2026-12-29');
+// week key = Monday of that week (2026-12-29 is a Tuesday -> Mon 28th)
+assert.strictEqual(M.weekKey(new Date(2026, 11, 29)), '2026-12-28');
+assert.strictEqual(M.weekKey(new Date(2026, 11, 28)), '2026-12-28');
+assert.strictEqual(M.weekKey(new Date(2027, 0, 3)), '2026-12-28'); // Sunday
+let prof = { coins: 100, rp: 50 };
+let done = M.applyResult(prof,
+  { mode: 'br', won: true, placement: 1, kills: 10, headshots: 5,
+    revives: 2, lootPickups: 8, vehicleDistance: 650 },
+  new Date(2026, 11, 29));
+const doneIds = done.map(d => d.id).sort();
+assert.deepStrictEqual(doneIds,
+  ['d_drive', 'd_head', 'd_kills', 'd_loot', 'd_revive'],
+  'all daily missions complete: ' + doneIds);
+assert.strictEqual(prof.missions.weekly.w_wins.progress, 1);
+assert.strictEqual(prof.missions.weekly.w_top3.progress, 1);
+assert.strictEqual(prof.missions.weekly.w_kills.progress, 10);
+// claim pays once, then refuses
+let claim = M.claim(prof, 'daily', 'd_kills', new Date(2026, 11, 29));
+assert(claim && claim.coins === 120 && claim.rp === 15);
+assert.strictEqual(prof.coins, 220); assert.strictEqual(prof.rp, 65);
+assert.strictEqual(M.claim(prof, 'daily', 'd_kills', new Date(2026, 11, 29)), null, 'no double claim');
+assert.strictEqual(M.claim(prof, 'weekly', 'w_kills', new Date(2026, 11, 29)), null, 'incomplete not claimable');
+assert.strictEqual(M.claim(prof, 'daily', 'nope', new Date(2026, 11, 29)), null, 'unknown mission');
+// progress caps at target; negative stats ignored
+M.applyResult(prof, { mode: 'tdm', kills: 999, headshots: -5 }, new Date(2026, 11, 29));
+assert.strictEqual(prof.missions.weekly.w_kills.progress, 60, 'capped at target');
+assert.strictEqual(prof.missions.weekly.w_head.progress, 5, 'negative ignored');
+// next day resets daily, keeps weekly (same week)
+M.ensure(prof, new Date(2026, 11, 30));
+assert.strictEqual(prof.missions.daily.d_kills.progress, 0, 'daily reset');
+assert.strictEqual(prof.missions.daily.d_kills.claimed, false);
+assert.strictEqual(prof.missions.weekly.w_kills.progress, 60, 'weekly kept');
+// next Monday resets weekly
+M.ensure(prof, new Date(2027, 0, 4));
+assert.strictEqual(prof.missions.weekly.w_kills.progress, 0, 'weekly reset');
+// corrupt profile data is repaired/clamped
+let bad = { missions: { dailyKey: '2026-12-29', weeklyKey: '2026-12-28',
+  daily: { d_kills: { progress: 9999, claimed: 1 } }, weekly: {} } };
+M.ensure(bad, new Date(2026, 11, 29));
+assert.strictEqual(bad.missions.daily.d_kills.progress, 10, 'clamped to target');
+assert.strictEqual(bad.missions.daily.d_kills.claimed, true);
+assert.strictEqual(bad.missions.weekly.w_wins.progress, 0, 'missing entries rebuilt');
+console.log('PASS Phase 5 missions (progress/claim/reset/clamp)');
+
+// --- Phase 5 day/night + weather ---
+assert.strictEqual(T.weatherForRoll(0), 'clear');
+assert.strictEqual(T.weatherForRoll(0.54), 'clear');
+assert.strictEqual(T.weatherForRoll(0.55), 'rain');
+assert.strictEqual(T.weatherForRoll(0.79), 'rain');
+assert.strictEqual(T.weatherForRoll(0.80), 'fog');
+assert.strictEqual(T.weatherForRoll(1), 'fog');
+assert.strictEqual(T.weatherForRoll(-3), 'clear', 'roll clamped');
+const day = T.dayNightAt(0.1), sunset = T.dayNightAt(0.6), night = T.dayNightAt(0.82);
+assert.strictEqual(day.phase, 'DAY');
+assert.strictEqual(sunset.phase, 'SUNSET');
+assert.strictEqual(night.phase, 'NIGHT');
+assert(day.sun > sunset.sun && sunset.sun > night.sun, 'sun fades');
+assert(night.lamp > day.lamp && night.night > 0.7 && day.night < 0.1);
+assert.deepStrictEqual(T.dayNightAt(1.1).phase, 'DAY', 'cycle wraps');
+assert.deepStrictEqual(T.dayNightAt(-0.18).phase, 'NIGHT', 'negative wraps');
+[0, 0.25, 0.5, 0.75, 0.99].forEach(t => {
+  const dn = T.dayNightAt(t);
+  dn.fog.concat(dn.sky, dn.sunCol).forEach(c =>
+    assert(c >= 0 && c <= 1, 'colour in range at ' + t));
+});
+assert.strictEqual(T.weatherVisibility('clear', 0), 1);
+assert(T.weatherVisibility('rain', 0) < 1 && T.weatherVisibility('fog', 0) < T.weatherVisibility('rain', 0));
+assert(T.weatherVisibility('clear', 1) < 1, 'night shrinks visibility');
+assert(T.weatherVisibility('fog', 1) > 0.3, 'never blind');
+console.log('PASS Phase 5 day/night cycle + weather rolls/visibility');
+
+// --- Phase 5 MVP + kill feed ---
+assert.strictEqual(T.pickMvp([]), null);
+assert.strictEqual(T.pickMvp(null), null);
+let mvp = T.pickMvp([
+  { name: 'A', kills: 3, damage: 300, shots: 100, hits: 50, revives: 0 },
+  { name: 'B', kills: 5, damage: 200, shots: 100, hits: 20, revives: 1 },
+  { name: 'C', kills: 5, damage: 900, shots: 10, hits: 9, revives: 0 }
+]);
+assert.strictEqual(mvp.name, 'C', 'damage+accuracy break kill tie');
+assert.strictEqual(mvp.accuracy, 90);
+mvp = T.pickMvp([{ name: 'Solo', kills: 0, damage: 0, shots: 0, hits: 0, revives: 2 }]);
+assert.strictEqual(mvp.accuracy, 0, 'no shots = 0% not NaN');
+assert(T.mvpScore({ kills: 1 }) > T.mvpScore({ damage: 90 }), 'kill outweighs chip damage');
+assert.strictEqual(T.killFeedKind({ headshot: true }).label, 'HEADSHOT');
+assert.strictEqual(T.killFeedKind({ vehicle: true }).label, 'RUN OVER');
+assert.strictEqual(T.killFeedKind({ downed: true }).label, 'DOWNED');
+assert.strictEqual(T.killFeedKind({ revived: true }).label, 'REVIVED');
+assert.strictEqual(T.killFeedKind({ weapon: 'shotgun' }).icon, '💥');
+assert.strictEqual(T.killFeedKind({}).label, 'ELIMINATED');
+console.log('PASS Phase 5 MVP scoring + kill-feed kinds');
+
+// --- Phase 5 WRAITH operator (characters.js, DOM-light load) ---
+const charSrc = fs.readFileSync(
+  path.join(__dirname, '..', 'frontend', 'js', 'characters.js'), 'utf8');
+eval(charSrc);
+const roster = global.window.VSCharacters;
+assert(roster && Array.isArray(roster.CHARACTERS), 'roster exported');
+assert.strictEqual(roster.CHARACTERS.length, 9, '9 operators');
+const wraith = roster.CHARACTERS.find(c => c.id === 'wraith');
+assert(wraith, 'WRAITH exists');
+assert.strictEqual(wraith.price, 1100);
+assert.strictEqual(wraith.rarity, 'MYTHIC');
+assert.strictEqual(wraith.weapon, 'dmr');
+assert.strictEqual(wraith.ability.name, 'VOID VEIL');
+assert(wraith.ability.cd > 0 && wraith.ability.dur > 0 && wraith.bio.length > 40);
+assert.strictEqual(wraith.outfit, 'wraith');
+assert(roster.OUTFITS.wraith, 'VOID VEIL outfit defined');
+const ids = roster.CHARACTERS.map(c => c.id);
+assert.strictEqual(new Set(ids).size, 9, 'unique operator ids');
+roster.CHARACTERS.forEach(c => {
+  assert(c.hp > 0 && c.speed > 0 && c.ability && c.ability.name, c.id + ' complete');
+  assert(roster.OUTFITS[c.outfit], c.id + ' outfit exists');
+});
+console.log('PASS Phase 5 WRAITH operator + 9-operator roster');
+
+console.log('\nALL SHOOTING + PHASE 2 + PHASE 3 + PHASE 4 + PHASE 5 LOGIC TESTS PASSED');

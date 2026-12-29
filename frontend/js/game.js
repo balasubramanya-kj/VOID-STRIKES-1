@@ -1,4 +1,4 @@
-/* VOID STRIKES X — Three.js third-person shooter engine (v2.3 Phase 4: bigger BR map + shotgun/DMR + weapon skins)
+/* VOID STRIKES X — Three.js third-person shooter engine (v2.4 Phase 5: missions, day/night + weather, WRAITH, MVP)
    All geometry is procedural (primitives). No copyrighted assets.
    Modes: br | tdm | survival | zombie | training | multiplayer        */
 (function () {
@@ -352,6 +352,169 @@
     BR_PLACEMENT_POINTS: BR_PLACEMENT_POINTS,
     tierFor: rankTier, rpDelta: rpDelta, applyRp: applyRp };
 
+
+  /* ---- Phase 5 missions (pure, unit-tested) ----
+     Daily/weekly boards live in the localStorage profile. Progress is
+     fed from the match result stats; rewards are claimed in the lobby
+     (coins + RP). Boards reset by local date / ISO-style Monday week. */
+  var MISSION_DEFS = {
+    daily: [
+      { id: 'd_kills',    icon: '☠', name: 'Eliminate 10 fighters',        stat: 'kills',           target: 10,  coins: 120, rp: 15 },
+      { id: 'd_head',     icon: '🎯', name: 'Land 5 headshot kills',        stat: 'headshots',       target: 5,   coins: 150, rp: 20 },
+      { id: 'd_revive',   icon: '✚',  name: 'Revive 2 teammates',           stat: 'revives',         target: 2,   coins: 120, rp: 15 },
+      { id: 'd_loot',     icon: '🎒', name: 'Pick up 8 loot items in BR',   stat: 'lootPickups',     target: 8,   coins: 100, rp: 10 },
+      { id: 'd_drive',    icon: '🚙', name: 'Drive 600m in the VOID BUGGY', stat: 'vehicleDistance', target: 600, coins: 120, rp: 15, unit: 'm' }
+    ],
+    weekly: [
+      { id: 'w_wins',     icon: '🏆', name: 'Win 3 matches',                stat: 'wins',            target: 3,    coins: 500, rp: 80 },
+      { id: 'w_kills',    icon: '☠',  name: 'Eliminate 60 fighters',        stat: 'kills',           target: 60,   coins: 600, rp: 90 },
+      { id: 'w_top3',     icon: '🪂', name: 'Finish top 3 in BR 3 times',  stat: 'brTop3',          target: 3,    coins: 500, rp: 80 },
+      { id: 'w_head',     icon: '🎯', name: 'Land 25 headshot kills',       stat: 'headshots',       target: 25,   coins: 550, rp: 85 },
+      { id: 'w_drive',    icon: '🚙', name: 'Drive 3000m in the VOID BUGGY',stat: 'vehicleDistance', target: 3000, coins: 450, rp: 70, unit: 'm' },
+      { id: 'w_revive',   icon: '✚',  name: 'Revive 8 teammates',           stat: 'revives',         target: 8,    coins: 450, rp: 70 }
+    ]
+  };
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function missionDateKey(date) {
+    var d = date ? new Date(date) : new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function missionWeekKey(date) {
+    var d = date ? new Date(date) : new Date();
+    d.setHours(0, 0, 0, 0);
+    var dow = (d.getDay() + 6) % 7; // Monday = 0
+    d.setDate(d.getDate() - dow);
+    return missionDateKey(d);
+  }
+  function freshMissionBoard(scope) {
+    var board = {};
+    MISSION_DEFS[scope].forEach(function (m) {
+      board[m.id] = { progress: 0, claimed: false };
+    });
+    return board;
+  }
+  function ensureMissions(profile, now) {
+    profile = profile || {};
+    var m = profile.missions;
+    if (!m || typeof m !== 'object') m = profile.missions = {};
+    var dk = missionDateKey(now), wk = missionWeekKey(now);
+    if (m.dailyKey !== dk || !m.daily) { m.dailyKey = dk; m.daily = freshMissionBoard('daily'); }
+    if (m.weeklyKey !== wk || !m.weekly) { m.weeklyKey = wk; m.weekly = freshMissionBoard('weekly'); }
+    ['daily', 'weekly'].forEach(function (scope) {
+      MISSION_DEFS[scope].forEach(function (def) {
+        var e = m[scope][def.id];
+        if (!e || typeof e !== 'object') e = m[scope][def.id] = { progress: 0, claimed: false };
+        e.progress = Math.max(0, Math.min(def.target, Math.floor(e.progress || 0)));
+        e.claimed = !!e.claimed;
+      });
+    });
+    return m;
+  }
+  /* result stats -> mission progress. Returns newly-completed defs. */
+  function applyMissionResult(profile, result, now) {
+    var m = ensureMissions(profile, now), done = [];
+    result = result || {};
+    var stats = {
+      kills: Math.max(0, Math.floor(result.kills || 0)),
+      wins: result.won ? 1 : 0,
+      headshots: Math.max(0, Math.floor(result.headshots || 0)),
+      revives: Math.max(0, Math.floor(result.revives || 0)),
+      lootPickups: Math.max(0, Math.floor(result.lootPickups || 0)),
+      vehicleDistance: Math.max(0, Math.floor(result.vehicleDistance || 0)),
+      brTop3: (result.mode === 'br' && result.placement && result.placement <= 3) ? 1 : 0
+    };
+    ['daily', 'weekly'].forEach(function (scope) {
+      MISSION_DEFS[scope].forEach(function (def) {
+        var e = m[scope][def.id], before = e.progress;
+        e.progress = Math.min(def.target, e.progress + (stats[def.stat] || 0));
+        if (before < def.target && e.progress >= def.target && !e.claimed)
+          done.push({ scope: scope, id: def.id, name: def.name,
+                      coins: def.coins, rp: def.rp });
+      });
+    });
+    return done;
+  }
+  function claimMission(profile, scope, id, now) {
+    var m = ensureMissions(profile, now);
+    var def = null;
+    (MISSION_DEFS[scope] || []).forEach(function (d) { if (d.id === id) def = d; });
+    if (!def) return null;
+    var e = m[scope][id];
+    if (e.claimed || e.progress < def.target) return null;
+    e.claimed = true;
+    profile.coins = Math.max(0, Math.floor(profile.coins || 0)) + def.coins;
+    profile.rp = Math.max(0, Math.floor(profile.rp || 0)) + def.rp;
+    return { coins: def.coins, rp: def.rp, name: def.name };
+  }
+  window.VSMissions = { DEFS: MISSION_DEFS, dateKey: missionDateKey,
+    weekKey: missionWeekKey, ensure: ensureMissions,
+    applyResult: applyMissionResult, claim: claimMission };
+
+  /* ---- Phase 5 day/night + weather (pure, unit-tested) ---- */
+  function weatherForRoll(r) {
+    var x = clamp01(r == null ? Math.random() : r);
+    return x < 0.55 ? 'clear' : x < 0.80 ? 'rain' : 'fog';
+  }
+  /* Keyframed sky cycle t in [0,1): day -> sunset -> night -> dawn.
+     Colours are [r,g,b] 0..1; lamp 0..1 = how much lamps/headlights
+     should glow. */
+  var SKY_KEYS = [
+    { t: 0.00, phase: 'DAY',    sun: 1.25, hemi: 0.95, lamp: 0.15, fog: [0.55, 0.62, 0.78], sky: [0.30, 0.48, 0.78], sunCol: [1.0, 0.95, 0.85] },
+    { t: 0.42, phase: 'DAY',    sun: 1.20, hemi: 0.92, lamp: 0.20, fog: [0.52, 0.58, 0.74], sky: [0.28, 0.44, 0.74], sunCol: [1.0, 0.92, 0.80] },
+    { t: 0.60, phase: 'SUNSET', sun: 0.75, hemi: 0.62, lamp: 0.65, fog: [0.45, 0.26, 0.24], sky: [0.38, 0.18, 0.24], sunCol: [1.0, 0.55, 0.30] },
+    { t: 0.74, phase: 'NIGHT',  sun: 0.28, hemi: 0.42, lamp: 1.00, fog: [0.07, 0.07, 0.12], sky: [0.02, 0.02, 0.06], sunCol: [0.65, 0.72, 1.0] },
+    { t: 0.90, phase: 'NIGHT',  sun: 0.26, hemi: 0.40, lamp: 1.00, fog: [0.06, 0.06, 0.11], sky: [0.02, 0.02, 0.05], sunCol: [0.62, 0.70, 1.0] },
+    { t: 1.00, phase: 'DAY',    sun: 1.25, hemi: 0.95, lamp: 0.15, fog: [0.55, 0.62, 0.78], sky: [0.30, 0.48, 0.78], sunCol: [1.0, 0.95, 0.85] }
+  ];
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function lerpCol(a, b, t) { return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]; }
+  function dayNightAt(t) {
+    t = ((t % 1) + 1) % 1;
+    var a = SKY_KEYS[0], b = SKY_KEYS[SKY_KEYS.length - 1];
+    for (var i = 0; i < SKY_KEYS.length - 1; i++)
+      if (t >= SKY_KEYS[i].t && t <= SKY_KEYS[i + 1].t) { a = SKY_KEYS[i]; b = SKY_KEYS[i + 1]; break; }
+    var f = b.t > a.t ? (t - a.t) / (b.t - a.t) : 0;
+    var sun = lerp(a.sun, b.sun, f);
+    return { t: t, phase: f < 0.5 ? a.phase : b.phase, sun: sun,
+             hemi: lerp(a.hemi, b.hemi, f), lamp: lerp(a.lamp, b.lamp, f),
+             night: clamp01(1 - sun / 1.25),
+             fog: lerpCol(a.fog, b.fog, f), sky: lerpCol(a.sky, b.sky, f),
+             sunCol: lerpCol(a.sunCol, b.sunCol, f) };
+  }
+  /* Fog far-plane multiplier: rain/fog/night shrink visibility. */
+  function weatherVisibility(weather, night) {
+    var base = weather === 'fog' ? 0.42 : weather === 'rain' ? 0.68 : 1;
+    return base * (1 - 0.22 * clamp01(night || 0));
+  }
+  /* ---- Phase 5 MVP + kill feed (pure, unit-tested) ---- */
+  function mvpScore(e) {
+    e = e || {};
+    var acc = e.shots ? (e.hits || 0) / e.shots : 0;
+    return (e.kills || 0) * 100 + Math.round(e.damage || 0) +
+           Math.round(acc * 60) + (e.revives || 0) * 35;
+  }
+  function pickMvp(entries) {
+    var best = null;
+    (entries || []).forEach(function (e) {
+      var score = mvpScore(e);
+      if (!best || score > best.score ||
+          (score === best.score && (e.kills || 0) > (best.kills || 0)))
+        best = { name: e.name, kills: e.kills || 0, damage: Math.round(e.damage || 0),
+                 accuracy: e.shots ? Math.round((e.hits || 0) / e.shots * 100) : 0,
+                 revives: e.revives || 0, score: score };
+    });
+    return best;
+  }
+  var WEAPON_ICONS = { ar: '🔫', smg: '⚡', sniper: '🎯', shotgun: '💥', dmr: '🔭' };
+  function killFeedKind(opts) {
+    opts = opts || {};
+    if (opts.headshot) return { icon: '🎯', label: 'HEADSHOT', cls: 'kf-head' };
+    if (opts.vehicle) return { icon: '🚙', label: 'RUN OVER', cls: 'kf-vehicle' };
+    if (opts.downed) return { icon: '⬇', label: 'DOWNED', cls: 'kf-down' };
+    if (opts.revived) return { icon: '✚', label: 'REVIVED', cls: 'kf-revive' };
+    return { icon: WEAPON_ICONS[opts.weapon] || '☠', label: 'ELIMINATED', cls: 'kf-kill' };
+  }
+
   /* ---- VOID STRIKES X Phase 2 pure logic (unit-tested) ---- */
   var LOOT_DEFS = {
     weapon:  { name: 'WEAPON', icon: '🔫', rarity: 'rare', color: 0x4db8ff },
@@ -609,7 +772,7 @@
       x.fillStyle = gr; x.fillRect(0, 0, 4, 256);
       var sky = new THREE.Mesh(new THREE.SphereGeometry(260, 20, 14),
         new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.BackSide, fog: false }));
-      scene.add(sky);
+      scene.add(sky); S.skyMesh = sky;
       var n = isTouch() ? 160 : 420, pts = new Float32Array(n * 3);
       for (var i = 0; i < n; i++) {
         var th = Math.random() * Math.PI * 2, ph = Math.random() * Math.PI * 0.42;
@@ -622,7 +785,8 @@
       scene.add(new THREE.Points(sg, new THREE.PointsMaterial({
         color: zombie ? 0xbfff9a : 0xcfd8ff, size: 1.5, sizeAttenuation: false, fog: false })));
     })();
-    scene.add(new THREE.HemisphereLight(zombie ? 0x9fd08a : 0xbdd0ff, 0x201014, 0.85));
+    S.hemiLight = new THREE.HemisphereLight(zombie ? 0x9fd08a : 0xbdd0ff, 0x201014, 0.85);
+    scene.add(S.hemiLight);
     var sun = new THREE.DirectionalLight(zombie ? 0xbfff9a : 0xffe2d0, 1.15);
     sun.position.set(40, 60, 25);
     if (S.settings.quality === 'high') {
@@ -631,7 +795,7 @@
       sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
       sun.shadow.camera.top = 60; sun.shadow.camera.bottom = -60;
     }
-    scene.add(sun);
+    scene.add(sun); S.sunLight = sun;
     var redGlow = new THREE.PointLight(0xe10600, 0.9, 90); redGlow.position.set(0, 18, 0); scene.add(redGlow);
 
     var ground = new THREE.Mesh(new THREE.PlaneGeometry(320, 320),
@@ -697,7 +861,7 @@
         m4.compose(pv, q, one); winInst.setMatrixAt(wi, m4);
       });
       winInst.instanceMatrix.needsUpdate = true;
-      scene.add(winInst);
+      scene.add(winInst); S.windowInst = winInst;
     }
     /* Phase 4 nature: trees/rocks as 3 InstancedMeshes total */
     if (treeSpots.length) {
@@ -760,7 +924,134 @@
       lm.makeTranslation(lp[0], 2.7, lp[1]); poleInst.setMatrixAt(li, lm);
       lm.makeTranslation(lp[0], 5.5, lp[1]); headInst.setMatrixAt(li, lm);
     });
-    scene.add(poleInst); scene.add(headInst);
+    scene.add(poleInst); scene.add(headInst); S.lampHeads = headInst;
+  }
+
+  /* ---- Phase 5 day/night + weather runtime (BR only) ----
+     Cycle: 300s, starts in daylight, sunset ~2min in, night after.
+     Rain = ONE capped Points cloud recycled around the camera
+     (touch 350 / desktop 700 points, single draw call). Settings
+     weatherCycle=false pins clear daylight (perf / visibility). */
+  function initWeather() {
+    var on = S.mode === 'br' && S.settings.weatherCycle !== false;
+    S.weather = on ? weatherForRoll(Math.random()) : 'clear';
+    S.dayT = on ? 0.10 : 0.10;         // start in daylight
+    S.dayCycleOn = on;
+    S.weatherT = 0; S.thunderT = rand(14, 30);
+    S.rainPts = null;
+    if (on && S.weather === 'rain') {
+      var n = isTouch() ? 350 : 700;
+      var pts = new Float32Array(n * 3);
+      for (var i = 0; i < n; i++) {
+        pts[i * 3] = rand(-26, 26); pts[i * 3 + 1] = rand(0, 24); pts[i * 3 + 2] = rand(-26, 26);
+      }
+      var g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+      S.rainPts = new THREE.Points(g, new THREE.PointsMaterial({
+        color: 0xaecbe8, size: 0.14, transparent: true, opacity: 0.55 }));
+      S.rainPts.frustumCulled = false;
+      scene.add(S.rainPts);
+    }
+    if (window.VSAudio.rain) window.VSAudio.rain(on && S.weather === 'rain' ? 0.8 : 0);
+    applySky(0);
+    if (on) setTimeout(function () {
+      if (S && S.running) banner(S.weather === 'rain' ? '🌧 RAIN OVER VOID CITY — VISIBILITY DOWN'
+        : S.weather === 'fog' ? '🌫 FOG ROLLING IN — STAY SHARP'
+        : '☀ CLEAR SKIES — SUNSET IN ~2 MIN', 2600);
+    }, 900);
+  }
+  function applySky(dt) {
+    if (!scene || !S) return;
+    var dn = dayNightAt(S.dayCycleOn ? S.dayT : 0.10);
+    S.skyNow = dn;
+    var vis = weatherVisibility(S.weather, dn.night);
+    var baseFar = isTouch() ? 125 : 185;
+    if (scene.fog) {
+      scene.fog.color.setRGB(dn.fog[0], dn.fog[1], dn.fog[2]);
+      if (S.weather === 'fog') scene.fog.color.lerp(new THREE.Color(0x8a929c), 0.45);
+      scene.fog.near = (isTouch() ? 34 : 42) * (S.weather === 'fog' ? 0.35 : 1);
+      scene.fog.far = Math.max(38, baseFar * vis);
+    }
+    if (scene.background && scene.background.setRGB)
+      scene.background.setRGB(dn.sky[0], dn.sky[1], dn.sky[2]);
+    if (S.skyMesh) S.skyMesh.material.color.setRGB(
+      0.25 + dn.sky[0] * 2.2, 0.25 + dn.sky[1] * 2.2, 0.3 + dn.sky[2] * 2.2);
+    if (S.sunLight) {
+      S.sunLight.intensity = dn.sun;
+      S.sunLight.color.setRGB(dn.sunCol[0], dn.sunCol[1], dn.sunCol[2]);
+      var ang = S.dayT * Math.PI * 2;
+      S.sunLight.position.set(Math.cos(ang) * 70, 18 + Math.max(0, Math.sin(ang)) * 55, 30);
+    }
+    if (S.hemiLight) S.hemiLight.intensity = dn.hemi;
+    /* lamps + windows glow harder at night (material colour only) */
+    if (S.lampHeads) S.lampHeads.material.color.setRGB(
+      0.45 + dn.lamp * 0.55, 0.36 + dn.lamp * 0.42, 0.22 + dn.lamp * 0.2);
+    if (S.windowInst) S.windowInst.material.color.setRGB(
+      0.5 + dn.lamp * 0.5, 0.38 + dn.lamp * 0.4, 0.2 + dn.lamp * 0.22);
+    /* buggy headlights matter at night / fog */
+    (S.vehicles || []).forEach(function (v) {
+      if (v.alive && S.driving === v)
+        v.headlight.intensity = 1.1 + dn.lamp * 2.6 + (S.weather === 'fog' ? 1.2 : 0);
+    });
+    var el = $('weatherHud');
+    if (el) {
+      var icon = S.weather === 'rain' ? '🌧' : S.weather === 'fog' ? '🌫'
+        : dn.phase === 'NIGHT' ? '🌙' : dn.phase === 'SUNSET' ? '🌇' : '☀';
+      el.textContent = S.mode === 'br'
+        ? icon + ' ' + dn.phase + (S.weather !== 'clear' ? ' · ' + S.weather.toUpperCase() : '')
+        : '';
+      el.classList.toggle('hidden', S.mode !== 'br');
+    }
+  }
+  function updateWeather(dt) {
+    if (!S.dayCycleOn) return;
+    var prevPhase = S.skyNow ? S.skyNow.phase : 'DAY';
+    S.dayT = (S.dayT + dt / 300) % 1;   // 5-minute full cycle
+    /* weather can shift once mid-match */
+    S.weatherT += dt;
+    if (S.weatherT > 150 && !S.weatherShifted) {
+      S.weatherShifted = true;
+      var next = weatherForRoll(Math.random());
+      if (next !== S.weather) {
+        S.weather = next;
+        banner(next === 'rain' ? '🌧 RAIN MOVING IN' : next === 'fog' ? '🌫 FOG MOVING IN' : '☀ WEATHER CLEARING', 2400);
+        if (window.VSAudio.rain) window.VSAudio.rain(next === 'rain' ? 0.8 : 0);
+        if (next === 'rain' && !S.rainPts) initRainOnly();
+      }
+    }
+    applySky(dt);
+    if (S.skyNow && S.skyNow.phase !== prevPhase) {
+      if (S.skyNow.phase === 'SUNSET') banner('🌇 SUNSET — LAMPS ON, STAY VISIBLE', 2400);
+      if (S.skyNow.phase === 'NIGHT') banner('🌙 NIGHT FALLS — HEADLIGHTS + LAMPS MATTER', 2600);
+    }
+    if (S.rainPts && S.weather === 'rain') {
+      var pos = S.player.mesh.position;
+      S.rainPts.position.set(pos.x, pos.y, pos.z);
+      var arr = S.rainPts.geometry.attributes.position.array;
+      for (var i = 0; i < arr.length; i += 3) {
+        arr[i + 1] -= dt * 17; arr[i] += dt * 2.4;   // fall + slant
+        if (arr[i + 1] < 0) { arr[i + 1] = 24; arr[i] = rand(-26, 26); arr[i + 2] = rand(-26, 26); }
+        if (arr[i] > 26) arr[i] = -26;
+      }
+      S.rainPts.geometry.attributes.position.needsUpdate = true;
+      S.thunderT -= dt;
+      if (S.thunderT <= 0) {
+        S.thunderT = rand(16, 38);
+        if (window.VSAudio.thunder) window.VSAudio.thunder();
+        if (S.muzzle) { S.muzzle.intensity = 2.2; S.muzzle.position.copy(pos).y += 18; }
+      }
+    }
+  }
+  function initRainOnly() {
+    var n = isTouch() ? 350 : 700, pts = new Float32Array(n * 3);
+    for (var i = 0; i < n; i++) {
+      pts[i * 3] = rand(-26, 26); pts[i * 3 + 1] = rand(0, 24); pts[i * 3 + 2] = rand(-26, 26);
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+    S.rainPts = new THREE.Points(g, new THREE.PointsMaterial({
+      color: 0xaecbe8, size: 0.14, transparent: true, opacity: 0.55 }));
+    S.rainPts.frustumCulled = false; scene.add(S.rainPts);
   }
 
   function collide(pos, radius, feetY) {
@@ -897,12 +1188,36 @@
   /* ---------------- HUD ---------------- */
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function feed(html) {
+  function feed(html, cls) {
     var el = $('killFeed'), d = document.createElement('div');
-    d.className = 'kf'; d.innerHTML = html; el.appendChild(d);
-    while (el.children.length > 5) el.removeChild(el.firstChild);
+    d.className = 'kf' + (cls ? ' ' + cls : ''); d.innerHTML = html; el.appendChild(d);
+    while (el.children.length > 6) el.removeChild(el.firstChild);
+    setTimeout(function () { d.classList.add('kf-out'); }, 3600);
     setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 4200);
   }
+  /* Phase 5 polished kill feed: icon + weapon + headshot/down/revive */
+  function feedKill(killer, victim, opts) {
+    var k = killFeedKind(opts || {});
+    var mine = killer === S.playerName;
+    feed('<span class="kf-icon">' + k.icon + '</span> <b' + (mine ? ' class="kf-me"' : '') + '>' +
+      esc(killer) + '</b> <span class="kf-label">' + k.label + '</span> ' + esc(victim) +
+      (opts && opts.weapon && WEAPONS[opts.weapon]
+        ? ' <span class="kf-weapon">' + WEAPONS[opts.weapon].name + '</span>' : ''),
+      k.cls + (mine ? ' kf-mine' : ''));
+  }
+  /* Phase 5 match stats for missions + MVP */
+  function mvpEntry(name) {
+    if (!S.mvpStats) S.mvpStats = {};
+    if (!S.mvpStats[name])
+      S.mvpStats[name] = { name: name, kills: 0, damage: 0, shots: 0, hits: 0, revives: 0 };
+    return S.mvpStats[name];
+  }
+  function recordDamage(name, amount) {
+    if (!name || !amount) return;
+    mvpEntry(name).damage += amount;
+    if (name === S.playerName && S.stats) S.stats.damageDealt += amount;
+  }
+  function recordKill(name) { if (name) mvpEntry(name).kills++; }
   var bannerTimer = null;
   function banner(text, ms) {
     var b = $('banner'); b.textContent = text; b.classList.remove('hidden');
@@ -1106,7 +1421,9 @@
     if (!bot.alive || !bot.downed) return;
     bot.downed = false; bot.bleedT = 0; bot.reviveT = 0;
     bot.hp = Math.round(bot.maxHp * 0.45); bot.hb.fg.scale.x = 1.18 * 0.45;
-    feed('<b>' + esc(reviverName || 'TEAMMATE') + '</b> revived ' + esc(bot.name));
+    feedKill(reviverName || 'TEAMMATE', bot.name, { revived: true });
+    mvpEntry(reviverName || 'TEAMMATE').revives++;
+    if (reviverName === S.playerName && S.stats) S.stats.revives++;
     if (bot.team === 'ally') { banner('✚ ' + bot.name + ' IS BACK UP', 1600); window.VSAudio.revive(); }
     updateHUD();
   }
@@ -1121,6 +1438,7 @@
   function damagePlayer(amount, sourceName, srcPos) {
     if ((!S.player.alive && !S.player.downed) || S.mode === 'training' || S.mode === 'multiplayer' || S.drop.active) return;
     S.lastHurtAt = performance.now();
+    if (sourceName) recordDamage(sourceName, amount);
     if (S.healCast) { // healing interrupted by damage
       S.healCast = null;
       var chEl2 = $('castHud'); if (chEl2) chEl2.classList.add('hidden');
@@ -1162,13 +1480,14 @@
         S.player.alive = false; S.player.downed = true; S.player.bleedT = 25;
         firing = false; window.VSAudio.downed(); haptic(80);
         banner('⚠ YOU ARE DOWN — TEAMMATE COMING', 2600);
-        feed('<b>' + esc(sourceName || 'ENEMY') + '</b> downed YOU');
+        feedKill(sourceName || 'ENEMY', 'YOU', { downed: true });
         updateHUD(); return;
       }
       S.player.alive = false; S.deaths++;
       window.VSAudio.explosion();
       if (S.mode === 'tdm') {
-        S.enemyScore++; feed('<b>' + esc(sourceName || 'ENEMY') + '</b> eliminated YOU');
+        S.enemyScore++; recordKill(sourceName || 'ENEMY');
+        feedKill(sourceName || 'ENEMY', 'YOU', {});
         banner('ELIMINATED — RESPAWNING…', 2600);
         S.respawnTimer = 3; updateHUD(); checkTdmEnd();
       } else {
@@ -1177,12 +1496,16 @@
     }
     updateHUD();
   }
-  function killBot(bot, byPlayer, killerName) {
+  function killBot(bot, byPlayer, killerName, headshot, weapon) {
     bot.alive = false; bot.downed = false; bot.bleedT = 0; bot.hp = 0; bot.deadT = 0; if (bot.canopy) bot.canopy.visible = false;
     burst(bot.mesh.position.clone().setY(1.2), bot.kind === 'zombie' ? 0x59d13d : 0xe10600, 34);
     if (byPlayer) { S.kills++; window.VSAudio.kill(); hitmarker(true); haptic(30);
-      dmgNumber('☠ ELIMINATED', 'kill'); }
-    feed('<b>' + esc(killerName || S.playerName) + '</b> ▸ ' + esc(bot.name));
+      dmgNumber(headshot ? '🎯 HEADSHOT' : '☠ ELIMINATED', 'kill');
+      if (headshot && S.stats) S.stats.headshots++; }
+    recordKill(killerName || S.playerName);
+    feedKill(killerName || S.playerName, bot.name,
+      { headshot: !!headshot, weapon: weapon || (byPlayer ? S.weapon : bot.weapon),
+        vehicle: String(killerName || '').indexOf('🚙') === 0 });
     if (S.mode === 'tdm') {
       if (bot.team === 'enemy') S.teamScore++; else S.enemyScore++;
       bot.respawnTimer = 3;
@@ -1204,10 +1527,12 @@
     if (bot.downed) {
       bot.downedHp -= amount; bot.flinch = 1;
       if (byPlayer) { window.VSAudio.hit(); hitmarker(false); dmgNumber(String(Math.round(amount)), ''); }
-      if (bot.downedHp <= 0) killBot(bot, byPlayer, killerName);
+      recordDamage(killerName || (byPlayer ? S.playerName : null), amount);
+      if (bot.downedHp <= 0) killBot(bot, byPlayer, killerName, headshot);
       updateHUD(); return;
     }
     bot.hp -= amount; bot.flinch = 1;
+    recordDamage(killerName || (byPlayer ? S.playerName : null), amount);
     bot.hb.fg.scale.x = 1.18 * clamp(bot.hp / bot.maxHp, 0, 1);
     if (byPlayer) {
       if (headshot) window.VSAudio.headshot(); else window.VSAudio.hit();
@@ -1218,11 +1543,12 @@
     if (bot.hp <= 0) {
       if (S.mode === 'br' && livingTeammates(bot.teamId, bot) > 0) {
         bot.hp = 0; bot.downed = true; bot.bleedT = 25; bot.downedHp = 50; bot.reviveT = 0;
-        feed('<b>' + esc(killerName || S.playerName) + '</b> downed ' + esc(bot.name));
+        feedKill(killerName || S.playerName, bot.name, { downed: true, weapon: byPlayer ? S.weapon : null });
+        if (byPlayer && headshot && S.stats) S.stats.headshots++;
         if (byPlayer) { window.VSAudio.kill(); hitmarker(true); dmgNumber('⬇ DOWNED', 'kill'); }
         if (bot.team === 'ally') banner('⚠ ' + bot.name + ' IS DOWN — HOLD E NEAR THEM', 2400);
         checkBrEnd();
-      } else killBot(bot, byPlayer, killerName);
+      } else killBot(bot, byPlayer, killerName, headshot);
     }
     updateHUD();
   }
@@ -1631,6 +1957,7 @@
         Math.round(armorReduction(S.gear.helmet, S.gear.vest) * 100) + '%';
     }
     item.taken = true;
+    if (S.stats) S.stats.lootPickups++;
     if (item.mesh) scene.remove(item.mesh);
     banner('🎒 ' + msg, 1900);
     feed('<b>LOOT</b> ' + esc(msg));
@@ -1640,6 +1967,7 @@
   }
   function openAirdrop(drop) {
     drop.taken = true;
+    if (S.stats) S.stats.lootPickups++;
     scene.remove(drop.mesh);
     S.inventory.medkit = Math.min(5, S.inventory.medkit + 1);
     S.inventory.shield = Math.min(5, S.inventory.shield + 1);
@@ -1986,6 +2314,8 @@
       }
       v.speed = impact > 10 ? -v.speed * 0.22 : v.speed * 0.35;
     }
+    if (S.stats) S.stats.vehicleDistance +=
+      Math.hypot(v.mesh.position.x - prevX, v.mesh.position.z - prevZ);
     v.mesh.rotation.y = v.yaw;
     v.mesh.rotation.z = -v.steer * clamp(Math.abs(v.speed) / 24, 0, 1) * 0.06;
     v.mesh.rotation.x = clamp((throttle > 0 ? -0.02 : throttle < 0 ? 0.025 : 0), -0.03, 0.03);
@@ -2176,6 +2506,8 @@
     if (S.character.id === 'venom' && !online) S.healT = ab.dur;
     if (S.character.id === 'titan' && !online) S.abilityShield = 50;
     if (S.character.id === 'nova') S.dashT = 0.30;
+    if (S.character.id === 'wraith')
+      burst(S.player.mesh.position.clone().setY(S.player.mesh.position.y + 1.1), 0x2ee6c8, 26);
     if (online && ['venom', 'titan', 'shadow'].indexOf(S.character.id) >= 0)
       feed('Ability is visual-only online (server owns health/damage)');
     updateHUD();
@@ -2451,6 +2783,7 @@
       if (S.crouching) hitChance *= 0.85;
       if (S.driving) hitChance *= clamp(1 - Math.abs(S.driving.speed) / 34, 0.3, 0.85);
       if (S.character.id === 'ghost' && S.abilityT > 0) hitChance *= 0.55;
+      if (S.character.id === 'wraith' && S.abilityT > 0) hitChance *= 0.42;
     }
     var bw = WEAPONS[bot.weapon || 'ar'];
     if (bot.weapon === 'shotgun') hitChance = clamp(hitChance * (dist < 12 ? 1.5 : 0.45), 0.03, 0.8);
@@ -2730,6 +3063,7 @@
     if (S.driving) exitVehicle(true);
     if (S.inventoryOpen) toggleInventory(false);
     if (window.VSAudio.engine) window.VSAudio.engine(0);
+    if (window.VSAudio.rain) window.VSAudio.rain(0);
     if (S.player.mesh) S.player.mesh.visible = true;
     firing = false;
     if (document.pointerLockElement) document.exitPointerLock();
@@ -2752,8 +3086,21 @@
       team: (S.myTeam != null ? S.myTeam : null),
       score: S.mode === 'training' ? S.score : S.kills * 100 + (won ? 300 : 0),
       accuracy: S.shots ? Math.round(S.hits / S.shots * 100) : 0,
-      wave: S.wave, seconds: mins
+      wave: S.wave, seconds: mins,
+      headshots: S.stats ? S.stats.headshots : 0,
+      revives: S.stats ? S.stats.revives : 0,
+      lootPickups: S.stats ? S.stats.lootPickups : 0,
+      vehicleDistance: S.stats ? Math.round(S.stats.vehicleDistance) : 0,
+      damageDealt: S.stats ? Math.round(S.stats.damageDealt) : 0,
+      weather: S.weather || 'clear',
+      dayPhase: S.skyNow ? S.skyNow.phase : 'DAY'
     };
+    /* MVP: player entry uses real shots/hits; bots/remotes tracked live */
+    var meEntry = mvpEntry(S.playerName);
+    meEntry.kills = Math.max(meEntry.kills, S.kills);
+    meEntry.shots = S.shots; meEntry.hits = S.hits;
+    meEntry.revives = Math.max(meEntry.revives, result.revives);
+    result.mvp = pickMvp(Object.keys(S.mvpStats || {}).map(function (k) { return S.mvpStats[k]; }));
     var t = $('endTitle');
     t.textContent = S.mode === 'training' ? 'TRAINING COMPLETE' : (won ? '🏆 VICTORY' : 'DEFEAT');
     t.className = won ? 'win' : 'lose';
@@ -2763,7 +3110,13 @@
        ['SCORE', result.score], ['ACCURACY', result.accuracy + '%'],
        ['TIME', mins + 's'], ['XP EARNED', '+' + (result.kills * 25 + (won ? 100 : 30))],
        ['COINS 🪙', '+' + coins]]
-      .map(function (s) { return '<div class="stat-box"><b>' + s[1] + '</b><span>' + s[0] + '</span></div>'; }).join('');
+      .map(function (s) { return '<div class="stat-box"><b>' + s[1] + '</b><span>' + s[0] + '</span></div>'; }).join('') +
+      (result.mvp ? '<div class="stat-box mvp-box"><b>👑 ' + esc(result.mvp.name) + '</b>' +
+        '<span>MATCH MVP · ' + result.mvp.kills + ' KILLS · ' + result.mvp.damage + ' DMG' +
+        (result.mvp.accuracy ? ' · ' + result.mvp.accuracy + '% ACC' : '') +
+        (result.mvp.revives ? ' · ' + result.mvp.revives + ' REVIVES' : '') + '</span></div>' : '') +
+      '<div class="stat-box"><b>' + result.damageDealt + '</b><span>DAMAGE DEALT</span></div>' +
+      '<div class="stat-box"><b>' + result.headshots + '</b><span>HEADSHOT KILLS</span></div>';
     var isMp = S.mode === 'multiplayer';
     $('rematchBtn').classList.toggle('hidden', !isMp);
     $('againBtn').classList.toggle('hidden', isMp);
@@ -2877,6 +3230,8 @@
       healCast: null, inventoryOpen: false, suppressPause: false,
       touchDrive: { gas: false, brake: false, handbrake: false },
       abilityShield: 0,
+      stats: { headshots: 0, revives: 0, lootPickups: 0, vehicleDistance: 0, damageDealt: 0 },
+      mvpStats: {}, weather: 'clear', dayT: 0.10, dayCycleOn: false, skyNow: null,
       lastHurtAt: 0, fpsEma: 60, frameMsEma: 16.7, fpsT: 0, qualT: 0, qualStep: 0, flashT: 0,
       dynScale: 1, lastFrameAt: 0, frameAcc: 0,
       player: { downed: false, bleedT: 0, reviveT: 0, hp: mode === 'multiplayer' ? 100 : character.hp,
@@ -2928,6 +3283,7 @@
     spawnBarrelsAndPickups();
     spawnVehicles();
     spawnLoot();
+    initWeather();
     calibrateGyro();
     buildCompass(); updateCompass();
     var fc = $('fpsCounter');
@@ -3068,6 +3424,7 @@
       (S.crouching && !S.sliding ? (S.character.id === 'shadow' ? 0.78 : 0.55) : 1) *
       (S.character.id === 'ghost' && S.abilityT > 0 ? 1.25 : 1) *
       (S.character.id === 'nova' && S.abilityT > 0 ? 1.20 : 1) *
+      (S.character.id === 'wraith' && S.abilityT > 0 ? 1.18 : 1) *
       (S.mode === 'br' && S.grounded && inRiver(pos.x, pos.z) ? 0.55 : 1); // wading
     var fx = Math.sin(S.yaw), fz = Math.cos(S.yaw);
     var rx = -Math.cos(S.yaw), rz = Math.sin(S.yaw);
@@ -3102,7 +3459,8 @@
     S.moveSpeedNow = Math.hypot(S.vel.x, S.vel.z);
     if (S.grounded && S.moveSpeedNow > 1.2 && !S.crouching) {
       S.stepTimer -= dt * (S.moveSpeedNow / p.speed);
-      if (S.stepTimer <= 0) { S.stepTimer = 0.42; window.VSAudio.footstep(); }
+      if (S.stepTimer <= 0) { S.stepTimer = 0.42;
+        if (!(S.character.id === 'wraith' && S.abilityT > 0)) window.VSAudio.footstep(); }
       S.bobPhase += dt * S.moveSpeedNow * 1.55;
     }
     /* jump: buffer + coyote, variable height, crate-top landing */
@@ -3390,6 +3748,7 @@
     updateExplosives(dt);
     updateProjectiles(dt);
     updatePhase2(dt);
+    updateWeather(dt);
     /* FPS meter + DYNAMIC RESOLUTION: scale render res 0.6-1.0 by frame
        time to hold the FPS target; qualStep drives LOD/particles. */
     if (dt > 0) S.fpsEma += ((1 / dt) - S.fpsEma) * 0.05;
@@ -3880,6 +4239,7 @@
     stopLoop();
     if (window.VSAudio.wind) window.VSAudio.wind(0);
     if (window.VSAudio.engine) window.VSAudio.engine(0);
+    if (window.VSAudio.rain) window.VSAudio.rain(0);
     var invEl2 = $('inventoryMenu'); if (invEl2) invEl2.classList.add('hidden');
     if (document.pointerLockElement) document.exitPointerLock();
     var wasMp = S && S.mode === 'multiplayer';
@@ -3919,6 +4279,9 @@
              setArenaForMode: setArenaForMode, inRiver: inRiver,
              districtAt: districtAt, BR_DISTRICTS: BR_DISTRICTS,
              BR_SPAWNS: BR_SPAWNS, LOOT_SPOTS: LOOT_SPOTS,
+             missions: window.VSMissions, weatherForRoll: weatherForRoll,
+             dayNightAt: dayNightAt, weatherVisibility: weatherVisibility,
+             pickMvp: pickMvp, mvpScore: mvpScore, killFeedKind: killFeedKind,
              getArena: function () { return ARENA; },
              getObstacles: function () { return OBSTACLES; } }, 
     requestLock: function () {
@@ -3964,7 +4327,9 @@
         burst(r.mesh.position.clone().setY(1.3), 0xe10600, 10);
         if (shooterId === myId) {
           hitmarker(false); // server-confirmed (white) vs predicted (yellow)
-          if (zone === 'head') window.VSAudio.headshot();
+          if (damage) recordDamage(S.playerName, damage);
+          if (zone === 'head') { window.VSAudio.headshot();
+            if (hp <= 0 && S.stats) S.stats.headshots++; }
           if (damage) dmgNumber(String(Math.round(damage)), zone === 'head' ? 'head' : '');
         }
       }
@@ -3976,7 +4341,8 @@
     },
     remoteDeath: function (targetId, killerId, scores, myId, nameOf, roomInfo) {
       if (!S) return;
-      feed('<b>' + esc(nameOf(killerId)) + '</b> ▸ ' + esc(nameOf(targetId)));
+      feedKill(nameOf(killerId), nameOf(targetId), {});
+      recordKill(nameOf(killerId));
       if (scores && scores[myId]) { S.kills = scores[myId].kills; S.deaths = scores[myId].deaths; }
       if (targetId === myId) {
         S.player.alive = false; S.player.hp = 0; S.playerDeadT = 0;

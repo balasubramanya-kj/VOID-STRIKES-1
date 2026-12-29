@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES X — multiplayer + static file server (v2.3.0)
+VOID STRIKES X — multiplayer + static file server (v2.4.0)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -50,7 +50,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 PORT = int(os.environ.get("PORT", "8765"))
 MAX_PLAYERS = 8
-VERSION = "2.3.0"
+VERSION = "2.4.0"
 SEASON = "SEASON 1 \u2014 VOID AWAKENING"
 # Phase 3 online squad modes: host picks at create; Quick Match is FFA only.
 ROOM_MODES = {"ffa": {"max": 8}, "duo": {"max": 4}, "squad": {"max": 8}}
@@ -193,11 +193,11 @@ SPAWNS = [(-38, -38), (38, -38), (-38, 38), (38, 38),
 # clients cannot invent characters, skins or stats). Online health is
 # 100 for every operator so no character is overpowered in rooms.
 CHARACTERS = {"ghost", "raven", "venom", "phantom",
-              "titan", "nova", "blaze", "shadow"}
+              "titan", "nova", "blaze", "shadow", "wraith"}
 LEGACY_CHARACTERS = {"vanguard": "raven"}
 CUSTOM_OPTIONS = {
     "outfit": {"signature", "void", "stealth", "desert", "jungle",
-               "arctic", "toxic", "royal", "crimson", "ember"},
+               "arctic", "toxic", "royal", "crimson", "ember", "wraith"},
     "mask": {"default", "none", "half", "full", "visor", "fang"},
     "helmet": {"default", "none", "cap", "helmet", "hood", "headset"},
     "gloves": {"black", "red", "tan", "olive", "white", "blue"},

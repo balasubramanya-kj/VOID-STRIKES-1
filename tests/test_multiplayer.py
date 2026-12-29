@@ -33,7 +33,7 @@ async def main():
     with urllib.request.urlopen(BASE + "/health", timeout=5) as r:
         health = json.loads(r.read())
         assert r.status == 200 and health["status"] == "ok", health
-        assert health["version"] == "2.3.0", health
+        assert health["version"] == "2.4.0", health
         print("PASS /health:", health)
     with urllib.request.urlopen(BASE + "/", timeout=5) as r:
         html = r.read().decode()
@@ -50,8 +50,9 @@ async def main():
         print("PASS room created:", code)
 
         await b.send(json.dumps({"type": "join", "code": code, "name": "BRAVO",
-                                 "character": "titan",
-                                 "custom": {"helmet": "hood", "vest": "heavy"}}))
+                                 "character": "wraith",
+                                 "custom": {"outfit": "wraith", "helmet": "hood",
+                                            "vest": "heavy"}}))
         joined = await recv_type(b, {"joined"})
         b_id = joined["playerId"]
         assert len(joined["players"]) == 2
@@ -65,9 +66,10 @@ async def main():
         assert alpha["custom"]["outfit"] == "arctic", alpha
         assert alpha["custom"]["weaponSkin"] == "magma", alpha
         assert alpha["custom"]["gloves"] == "black", alpha  # "HACKED" rejected
-        assert joined_evt["player"]["character"] == "titan", joined_evt
+        assert joined_evt["player"]["character"] == "wraith", joined_evt
+        assert joined_evt["player"]["custom"]["outfit"] == "wraith", joined_evt
         assert joined_evt["player"]["custom"]["vest"] == "heavy", joined_evt
-        print("PASS character/customization sync + server clamping")
+        print("PASS character/customization sync + server clamping (incl. WRAITH)")
 
         # position sync: A moves, B must receive it
         await a.send(json.dumps({"type": "state", "x": 5, "y": 0, "z": 5, "ry": 1.2, "act": 9}))

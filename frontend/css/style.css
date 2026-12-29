@@ -595,3 +595,36 @@ body.left-hand #touchControls .tbtn.heal{left:auto;right:calc(14px + env(safe-ar
 .rp-result .rp-total{color:var(--muted);font-size:13px;font-weight:800;letter-spacing:1px;margin-top:4px}
 @media (max-width:720px){.lb-rp{margin-left:0}.leaderboard-box{padding:16px}}
 .skin-art{border-radius:10px;margin-bottom:10px}
+
+
+/* ---------- Phase 5 missions / weather / MVP / kill feed ---------- */
+.missions-box{background:rgba(16,16,19,.92);border:1px solid var(--line);border-top:3px solid #2ee6c8;padding:20px 22px;margin:0 0 8px}
+.missions-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.mission-claimable{font-weight:900;letter-spacing:1px;color:#2ee6c8}
+.mission-scope{letter-spacing:2px;font-size:14px;margin:18px 0 10px;color:#fff}
+.mission-scope span{color:var(--muted);font-size:12px;letter-spacing:1px}
+.mission-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.mission-card{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--line);padding:12px 14px}
+.mission-card.complete{border-left-color:#2ee6c8;box-shadow:0 0 18px rgba(46,230,200,.18)}
+.mission-card.claimed{opacity:.55}
+.mission-name{font-weight:800;letter-spacing:.5px;line-height:1.4;min-height:38px}
+.mission-bar{height:8px;background:#222;margin:10px 0}
+.mission-bar div{height:100%;background:linear-gradient(90deg,#0d7a6a,#2ee6c8);transition:width .4s}
+.mission-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;color:var(--muted);font-weight:800;font-size:13px}
+.mission-claim.ready{background:#0d5c50;color:#c8fff4;border-color:#2ee6c8;animation:pulse 1.6s infinite}
+.mission-done{border-top-color:#2ee6c8!important}
+.mvp-box{border-top-color:#ffd23f!important;background:rgba(58,44,8,.92)!important}
+.mvp-box b{color:#ffd23f}
+#weatherHud{font-weight:800;letter-spacing:2px;font-size:12px;color:#cfe8ff;text-shadow:0 2px 5px #000;margin-top:2px}
+#killFeed .kf{background:rgba(8,8,12,.62);border-right:3px solid var(--red);padding:2px 10px;margin:3px 0;animation:kfIn .22s ease-out;transition:opacity .5s,transform .5s}
+#killFeed .kf-out{opacity:0;transform:translateX(18px)}
+#killFeed .kf-me{color:#ffd23f}
+#killFeed .kf-label{color:var(--muted);font-size:11px;letter-spacing:1px}
+#killFeed .kf-weapon{color:#9ad1ff;font-size:11px;letter-spacing:1px}
+#killFeed .kf-head{border-right-color:#ffd23f}
+#killFeed .kf-down{border-right-color:#ffb03d}
+#killFeed .kf-revive{border-right-color:#5ee07a}
+#killFeed .kf-vehicle{border-right-color:#ff8a3d}
+#killFeed .kf-mine{background:rgba(58,44,8,.72)}
+@keyframes kfIn{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@media (max-width:720px){.missions-box{padding:16px}.mission-grid{grid-template-columns:1fr}}

@@ -5,6 +5,7 @@
   var ctx = null, musicGain = null, sfxGain = null, musicTimer = null, step = 0;
   var windSrc = null, windGain = null, windFilter = null;
   var engineOsc = null, engineGain = null, engineFilter = null;
+  var rainSrc = null, rainGain = null, rainFilter = null;
   var settings = { music: 35, sfx: 80, mute: false };
 
   function ensure() {
@@ -128,6 +129,31 @@
       engineFilter.frequency.setTargetAtTime(420 + level * 900, ctx.currentTime, 0.09);
       engineGain.gain.setTargetAtTime(lv, ctx.currentTime, 0.07);
     },
+    /* Phase 5 weather: looping filtered rain noise (level 0..1) */
+    rain: function (level) {
+      if (level <= 0.01) {
+        if (rainGain && ctx) rainGain.gain.setTargetAtTime(0, ctx.currentTime, 0.25);
+        return;
+      }
+      if (!ensure()) return;
+      if (!rainSrc) {
+        var buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+        var d = buf.getChannelData(0), last = 0;
+        for (var i = 0; i < d.length; i++) {
+          var white = Math.random() * 2 - 1;
+          last = last * 0.72 + white * 0.28; d[i] = last * 1.8;
+        }
+        rainSrc = ctx.createBufferSource(); rainSrc.buffer = buf; rainSrc.loop = true;
+        rainFilter = ctx.createBiquadFilter(); rainFilter.type = 'lowpass';
+        rainFilter.frequency.value = 2400;
+        rainGain = ctx.createGain(); rainGain.gain.value = 0;
+        rainSrc.connect(rainFilter); rainFilter.connect(rainGain); rainGain.connect(sfxGain);
+        rainSrc.start();
+      }
+      rainGain.gain.setTargetAtTime(settings.mute ? 0 : Math.min(0.16, level * 0.16),
+        ctx.currentTime, 0.3);
+    },
+    thunder: function () { burst(1.4, 180, 0.5); tone(52, 1.1, 0.35, 'sine', 34); },
     horn: function () {
       tone(370, 0.38, 0.30, 'square'); tone(466, 0.38, 0.24, 'square');
     },

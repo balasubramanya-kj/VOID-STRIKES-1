@@ -1,10 +1,10 @@
-VOID STRIKES X v2.3.0 - ONE ZIP, ONE COMMAND
+VOID STRIKES X v2.4.0 - ONE ZIP, ONE COMMAND
 =============================================
 NO MERCY. NO LIMITS. ONLY SURVIVAL.
 
 Everything is inside this ONE zip: lobby, 5 modes, Battle Royale with
 parachute drop + Solo / Duo / Squad teams + revive, drivable VOID BUGGY,
-BR loot + attachments + armor + airdrop + inventory, 8 operators,
+BR loot + attachments + armor + airdrop + inventory, 9 operators (incl. new WRAITH),
 customization, abilities, online rooms, quick match, invite links,
 rematch, gyro aim, slide/grenades/barrels/pickups, bot difficulty,
 60 FPS graphics options, and the installable phone app with the new
@@ -70,3 +70,16 @@ PHASE 4 (v2.3.0) - BIGGER MAP + SHOTGUN/DMR + SKINS:
 - WEAPON SKINS: Armory has 4 new coin skins (Neon Pulse, Magma Core,
   Royal Void, Spectre) with preview - unlock once, equip forever.
 - Other modes + online keep the original map size for smoothness.
+
+PHASE 5 (v2.4.0) - MISSIONS + DAY/NIGHT WEATHER + WRAITH + MVP:
+- MISSIONS board in the lobby: daily + weekly goals (kills, headshots,
+  revives, loot, driving, wins, BR top-3). Finish one, tap CLAIM for
+  coins + RP. Daily resets at midnight, weekly on Monday.
+- Battle Royale now has a day -> sunset -> night cycle and random
+  rain / fog / clear weather. Lamps and buggy headlights matter at
+  night. Too dark or laggy? Settings -> turn OFF "BR day/night cycle
+  + weather" for clear daylight.
+- NEW OPERATOR: WRAITH (MYTHIC, 1100 coins) - VOID VEIL ability makes
+  you faster, harder for bots to hit, and silent-footed for 4 seconds.
+- Kill feed shows headshots / downs / revives / run-overs, and the
+  result screen crowns a Match MVP.

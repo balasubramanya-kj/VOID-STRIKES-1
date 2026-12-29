@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>VOID STRIKES X — No Mercy. No Limits. Only Survival.</title>
-<meta name="description" content="VOID STRIKES X — free 3D shooter in your browser. Battle Royale, Team Deathmatch 4v4, Zombie Apocalypse, Solo Survival, Training Ground, 8 operators and online squad rooms. NO MERCY. NO LIMITS. ONLY SURVIVAL.">
+<meta name="description" content="VOID STRIKES X — free 3D shooter in your browser. Battle Royale, Team Deathmatch 4v4, Zombie Apocalypse, Solo Survival, Training Ground, 9 operators and online squad rooms. NO MERCY. NO LIMITS. ONLY SURVIVAL.">
 <meta name="theme-color" content="#e10600">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
@@ -19,14 +19,14 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="VOID STRIKES X">
 <meta property="og:title" content="VOID STRIKES X — No Mercy. No Limits. Only Survival.">
-<meta property="og:description" content="Free 3D shooter in your browser: Battle Royale, Team Deathmatch, Zombie Apocalypse, 8 operators, online squad rooms with invite links and quick match.">
+<meta property="og:description" content="Free 3D shooter in your browser: Battle Royale, Team Deathmatch, Zombie Apocalypse, 9 operators, online squad rooms with invite links and quick match.">
 <meta property="og:url" content="https://void-strikes-1.onrender.com/">
 <meta property="og:image" content="https://void-strikes-1.onrender.com/og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="VOID STRIKES X — No Mercy. No Limits. Only Survival.">
-<meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 8 operators. Play instantly — no download.">
+<meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 9 operators. Play instantly — no download.">
 <meta name="twitter:image" content="https://void-strikes-1.onrender.com/og.png">
-<link rel="stylesheet" href="css/style.css?v=2.3.0">
+<link rel="stylesheet" href="css/style.css?v=2.4.0">
 <script>
 /* Register the service worker IMMEDIATELY (not on window load) so Chrome
    Android sees an active worker with a fetch handler as early as possible
@@ -108,6 +108,23 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
       </div>
       <div class="mode-grid" id="modeGrid"></div>
 
+      <h2 class="section-title">🎯 MISSIONS</h2>
+      <div class="missions-box">
+        <div class="missions-head">
+          <div>
+            <div class="lb-season">DAILY + WEEKLY MISSIONS</div>
+            <div class="lb-sub">Progress counts from every match. Claim coins + RP when complete.
+              Daily resets at midnight, weekly on Monday (your device time).</div>
+          </div>
+          <div class="mission-claimable" id="missionClaimable"></div>
+        </div>
+        <h3 class="mission-scope">☀ DAILY <span id="missionDailyDate"></span></h3>
+        <div class="mission-grid" id="missionDaily"></div>
+        <h3 class="mission-scope">📅 WEEKLY <span id="missionWeeklyDate"></span></h3>
+        <div class="mission-grid" id="missionWeekly"></div>
+        <p class="lb-note" id="missionMsg"></p>
+      </div>
+
       <h2 class="section-title">🏆 RANKED LEADERBOARD</h2>
       <div class="leaderboard-box">
         <div class="lb-head">
@@ -145,7 +162,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
       <div class="char-head">
         <div>
           <h2 class="section-title">SELECT OPERATOR</h2>
-          <p class="char-head-sub">OPERATOR COLLECTION · 8 LEGENDS OF THE VOID</p>
+          <p class="char-head-sub">OPERATOR COLLECTION · 9 LEGENDS OF THE VOID</p>
         </div>
         <div class="coin-chip" title="Coins earned from matches">🪙 <span id="coinCount">0</span> COINS</div>
       </div>
@@ -334,6 +351,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
           <input type="range" id="setBtnOpacity" min="30" max="100" step="5">
         </label>
         <label class="check"><input type="checkbox" id="setLeftHand"> Left-hand mode (joystick right, buttons left)</label>
+        <label class="check"><input type="checkbox" id="setWeatherCycle"> BR day/night cycle + weather (rain/fog; turn off for max visibility / FPS)</label>
         <label class="check"><input type="checkbox" id="setSubmitLeaderboard"> Submit my RP to the ranked leaderboard after matches (name, RP, kills, wins)</label>
         <label class="check"><input type="checkbox" id="setMute"> Mute all sound</label>
         <button class="btn-ghost install-btn" type="button">📱 INSTALL VOID STRIKES X APP</button>
@@ -364,12 +382,18 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
            minus your tier entry cost — a poor finish at a high tier loses RP. Climb Bronze → Grandmaster
            in SEASON 1 — VOID AWAKENING and check the leaderboard on the PLAY screen.
            Online rooms can be FFA, DUO 2v2 or SQUAD 4v4 (◆ green = teammate, no friendly fire,
-           team chat toggle in the room).</p>
+           team chat toggle in the room).<br>
+           <b>Phase 5:</b> daily + weekly <b>missions</b> on the PLAY screen (kills, headshots,
+           revives, loot, driving, wins, BR top-3) pay coins + RP when claimed.
+           Battle Royale now runs a <b>day → sunset → night</b> cycle with random
+           <b>rain / fog / clear</b> weather (lamps + buggy headlights matter at night;
+           toggle in Settings). New MYTHIC operator <b>WRAITH</b> (VOID VEIL) in Operators,
+           polished kill feed, and a <b>Match MVP</b> on the result screen.</p>
       </div>
     </section>
   </main>
 
-  <footer>VOID STRIKES X · v2.3.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+  <footer>VOID STRIKES X · v2.4.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
 </div>
 
 <!-- ===== Install instructions (iOS / no install prompt) ===== -->
@@ -401,6 +425,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
       <div id="hudObjective">Last one standing</div>
       <div id="hudScore">KILLS 0</div>
       <div id="pingHud" class="hidden">-- ms</div>
+      <div id="weatherHud" class="hidden"></div>
     </div>
     <canvas id="minimap" width="132" height="132"></canvas>
     <div id="killFeed"></div>
@@ -490,10 +515,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
-<script src="js/audio.js?v=2.3.0"></script>
-<script src="js/characters.js?v=2.3.0"></script>
-<script src="js/game.js?v=2.3.0"></script>
-<script src="js/app.js?v=2.3.0"></script>
+<script src="js/audio.js?v=2.4.0"></script>
+<script src="js/characters.js?v=2.4.0"></script>
+<script src="js/game.js?v=2.4.0"></script>
+<script src="js/app.js?v=2.4.0"></script>
 <!-- Optional GLB preview hook: if models/<operator-id>.glb exists on the
      server it is loaded for the selection preview; otherwise the original
      procedural model is used. Failure here never breaks the game. -->

@@ -218,7 +218,8 @@ server-validated damage, cooldown + range rejection, and chat.
 | 2.0 | VOID STRIKES X: rebrand, parachute drop, Solo/Duo/Squad BR with revive, 5-phase zone |
 | 2.1 | Phase 2: drivable VOID BUGGY, BR loot (weapons/ammo/attachments/armor), airdrop, in-match inventory (this release) |
 | 2.2 | Phase 3: ranked RP, leaderboard, online Duo/Squad |
-| 2.3 | Phase 4: bigger 5-district BR map, shotgun + DMR, coin weapon skins (this release) |
+| 2.3 | Phase 4: bigger 5-district BR map, shotgun + DMR, coin weapon skins |
+| 2.4 | Phase 5: daily/weekly missions, BR day/night + weather, operator WRAITH, kill feed + Match MVP (this release) |
 | Next | Online BR sync |
 
 
@@ -282,3 +283,35 @@ team score, team chat routing, quick-match FFA-only).
   Owned skins persist in `profile.unlockedSkins`; locked skins show
   🔒 in Customize and cannot be equipped until bought; server whitelist
   accepts the new skin ids for online sync. Existing 6 skins stay free.
+
+## Phase 5 (v2.4.0) — Missions, Day/Night + Weather, WRAITH, MVP
+
+- **Daily + weekly missions**: lobby mission board with progress bars and
+  claim buttons. Daily: kills / headshot kills / revives / BR loot pickups /
+  buggy distance. Weekly: wins / kills / BR top-3 finishes / headshots /
+  buggy distance / revives. Rewards pay coins + RP on claim (once each).
+  Boards live in the localStorage profile and reset by local date (daily)
+  and Monday week (weekly); match-result stats feed progress and newly
+  completed missions are announced on the result screen.
+- **BR day/night + weather**: 5-minute day -> sunset -> night cycle with
+  lerped sky/fog/sun/hemisphere lighting, lamp/window glow and stronger
+  buggy headlights at night/fog. Each BR match rolls clear / rain / fog
+  (possible one mid-match shift); rain is capped single-draw-call points
+  (350 touch / 700 desktop) with synth rain/thunder audio, fog/rain/night
+  shrink visibility, and a weather HUD shows phase + conditions. Settings
+  toggle pins clear daylight for max visibility / FPS. Other modes and
+  online are unchanged.
+- **New 9th operator WRAITH** (MYTHIC, 1100 coins, DMR signature):
+  original teal VOID VEIL outfit/bio/customization. Ability **VOID VEIL**
+  (24s cooldown, 4s): +18% move speed, enemy bots far less accurate
+  against you, silent footsteps. In bot rotation; server character/outfit
+  whitelists accept her for online sync.
+- **Kill feed + Match MVP**: icon/label/weapon kill feed for eliminations,
+  headshots, downs, revives and run-overs with player highlighting; live
+  damage/kill/revive tracking feeds a Match MVP card plus damage-dealt /
+  headshot stats on the result screen.
+
+Tests: `node tests/test_shooting.js` now also covers missions
+(progress/claim/reset/clamp), day/night + weather math, MVP/kill-feed
+logic and the 9-operator roster incl. WRAITH; multiplayer regression
+covers WRAITH character/outfit sync.
