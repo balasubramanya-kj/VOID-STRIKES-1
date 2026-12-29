@@ -669,3 +669,29 @@ body.left-hand #touchControls .tbtn.heal{left:auto;right:calc(14px + env(safe-ar
 .spectate-btns button{background:#17171c;color:#fff;border:1px solid var(--line);padding:10px 16px;font-weight:900;letter-spacing:1px}
 .spectate-btns button:hover{border-color:var(--red2)}
 @media (max-width:720px){.clan-box{padding:16px}.clan-form input,.clan-form select{min-width:110px}}
+
+/* Phase 8 achievements + radio quick-chat */
+.ach-box{background:rgba(16,16,19,.92);border:1px solid var(--line);border-top:3px solid #ffd23f;padding:20px 22px;margin:0 0 8px}
+.ach-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:14px}
+.ach-card{background:var(--panel2);border:1px solid var(--line);padding:12px;opacity:.72}
+.ach-card.unlocked{opacity:1;border-color:#ffd23f;box-shadow:0 0 14px rgba(255,210,63,.18)}
+.ach-icon{font-size:26px;line-height:1}
+.ach-name{font-weight:900;letter-spacing:1px;margin:7px 0 3px}
+.ach-card.unlocked .ach-name{color:#ffd23f}
+.ach-desc{color:var(--muted);font-size:12px;line-height:1.4;min-height:34px}
+.ach-bar{height:7px;background:#26262e;margin:8px 0 6px}
+.ach-bar>div{height:100%;background:linear-gradient(90deg,#b8860b,#ffd23f)}
+.ach-meta{display:flex;justify-content:space-between;font-size:12px;font-weight:800;color:var(--muted)}
+#achievementToast{position:fixed;left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translate(-50%,24px);z-index:1200;background:rgba(10,10,8,.95);border:1px solid #ffd23f;color:#fff;padding:13px 20px;display:flex;gap:13px;align-items:center;font-weight:800;letter-spacing:1px;opacity:0;transition:opacity .25s,transform .25s;box-shadow:0 10px 34px rgba(0,0,0,.65);max-width:94vw}
+#achievementToast.show{opacity:1;transform:translate(-50%,0)}
+#achievementToast.hidden{display:none}
+.ach-toast-icon{font-size:32px}
+#radioToast{position:absolute;left:50%;top:17%;transform:translateX(-50%);z-index:34;background:rgba(5,12,10,.88);border:1px solid #2ee6c8;color:#dffcf4;padding:10px 18px;font-weight:900;letter-spacing:1px;text-align:center;max-width:92vw;text-shadow:0 2px 6px #000}
+#radioToast.mine{border-color:#ffd23f;color:#fff3c4}
+#radioToast.hidden{display:none}
+#radioMenu{position:absolute;right:calc(14px + env(safe-area-inset-right));top:22%;z-index:35;display:grid;gap:7px;width:min(250px,72vw)}
+#radioMenu.hidden{display:none}
+.radio-opt{background:rgba(8,10,12,.92);color:#fff;border:1px solid #2ee6c8;padding:11px 13px;font-weight:900;letter-spacing:1px;text-align:left;display:flex;justify-content:space-between;gap:10px}
+.radio-opt small{color:#2ee6c8}
+.radio-opt:hover{background:rgba(20,40,36,.95)}
+@media (max-width:720px){.ach-box{padding:16px}.ach-grid{grid-template-columns:repeat(2,1fr)}#radioMenu{top:16%}}

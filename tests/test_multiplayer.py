@@ -29,11 +29,56 @@ async def recv_type(ws, wanted, timeout=5):
             return msg
 
 
+async def zone_unit_test():
+    """In-process: shortened zone phases prove shrink + zone damage +
+    last-alive win without waiting minutes on the live schedule."""
+    import sys
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
+    import server as srv
+
+    class FakeWS:
+        def __init__(self):
+            self.sent = []
+        async def send(self, data):
+            self.sent.append(json.loads(data))
+
+    room = srv.Room("TESTBR", "br")
+    players = []
+    for i, name in enumerate(("ZONE-A", "ZONE-B")):
+        pl = srv.Player(FakeWS(), name, "raven", {})
+        pl.room = room
+        room.players[pl.id] = pl
+        players.append(pl)
+    old = srv.BR_ZONE_PHASES
+    srv.BR_ZONE_PHASES = [(0.2, 0.6, 10, 60), (0.2, 0.6, 4, 120)]
+    try:
+        await srv.start_match(room)
+        assert all(pl.y == 100 for pl in players), "parachute spawn y"
+        # A lands centre, B lands far outside the final circle
+        players[0].x, players[0].y, players[0].z = 0, 0, 0
+        players[1].x, players[1].y, players[1].z = 70, 0, 0
+        for _ in range(60):
+            await asyncio.sleep(0.2)
+            if room.finished:
+                break
+        assert room.finished, "zone should finish the match"
+        assert players[0].alive and players[0].placement == 1, players[0].placement
+        assert not players[1].alive and players[1].placement == 2, players[1].placement
+        types = [m.get("type") for m in players[0].ws.sent]
+        assert "zone" in types and "match_over" in types, types
+        print("PASS zone loop shrink/damage/last-alive win (in-process)")
+    finally:
+        srv.BR_ZONE_PHASES = old
+        if room.zone_task and not room.zone_task.done():
+            room.zone_task.cancel()
+
+
 async def main():
+    await zone_unit_test()
     with urllib.request.urlopen(BASE + "/health", timeout=5) as r:
         health = json.loads(r.read())
         assert r.status == 200 and health["status"] == "ok", health
-        assert health["version"] == "2.6.0", health
+        assert health["version"] == "2.7.0", health
         print("PASS /health:", health)
     with urllib.request.urlopen(BASE + "/", timeout=5) as r:
         html = r.read().decode()
@@ -356,7 +401,151 @@ async def main():
         assert chat["channel"] == "all" and chat["text"] == "gg all", chat
         print("PASS all chat reaches enemy team")
 
-    print("\nALL MULTIPLAYER + PHASE 3 + PHASE 4 TESTS PASSED")
+    # ---- Phase 8 ONLINE BR solo: parachute, zone, radio, heal, placement ----
+    async with websockets.connect(WS) as br1, websockets.connect(WS) as br2, \
+            websockets.connect(WS) as br3:
+        await br1.send(json.dumps({"type": "create", "mode": "br",
+                                   "name": "BRONE", "character": "raven"}))
+        created = await recv_type(br1, {"created"})
+        assert created["room"]["mode"] == "br" and created["room"]["maxPlayers"] == 8, created
+        assert created["room"]["zone"]["radius"] == 92, created
+        br_code = created["code"]
+        for ws, nm in ((br2, "BRTWO"), (br3, "BRTHREE")):
+            await ws.send(json.dumps({"type": "join", "code": br_code,
+                                      "name": nm, "character": "nova"}))
+            await recv_type(ws, {"joined"})
+        await br1.send(json.dumps({"type": "start"}))
+        started = await recv_type(br1, {"match_started"})
+        for ws in (br2, br3):
+            await recv_type(ws, {"match_started"})
+        spawns = {(pl["x"], pl["z"]) for pl in started["players"]}
+        assert len(spawns) == 3, spawns
+        assert all(pl["y"] == 100 for pl in started["players"]), started
+        assert started["room"]["zone"]["radius"] == 92, started
+        ids = {pl["name"]: pl["id"] for pl in started["players"]}
+        print("PASS online BR parachute spawns + server zone:", spawns)
+        # server zone broadcast ticks down
+        zone_msg = await recv_type(br1, {"zone"}, timeout=3)
+        assert zone_msg["alive"] == 3 and zone_msg["zone"]["phase"] == 1, zone_msg
+        print("PASS server zone broadcast:", zone_msg["zone"])
+        # radio: preset reaches room, invalid + rate-limited do not
+        await br1.send(json.dumps({"type": "radio", "radio": "enemy"}))
+        radio = await recv_type(br2, {"radio"})
+        assert radio["text"] == "Enemy spotted!" and radio["from"] == "BRONE", radio
+        await br1.send(json.dumps({"type": "radio", "radio": "hacked"}))
+        await br1.send(json.dumps({"type": "radio", "radio": "help"}))
+        try:
+            leaked = await recv_type(br3, {"radio"}, timeout=0.8)
+            # br3 may still receive the first (valid) radio; a second is a leak
+            assert leaked["radio"] == "enemy", leaked
+            leaked2 = await recv_type(br3, {"radio"}, timeout=0.8)
+            raise AssertionError(f"invalid/rate-limited radio leaked: {leaked2}")
+        except asyncio.TimeoutError:
+            pass
+        print("PASS radio preset broadcast + whitelist + rate limit")
+        # land everyone close, sniper BRTWO -> 15hp, medkit heal -> 65 (server cap)
+        for ws, x in ((br1, 0), (br2, 4), (br3, 8)):
+            await ws.send(json.dumps({"type": "state", "x": x, "y": 0, "z": 0, "ry": 0}))
+        await asyncio.sleep(0.25)
+        await br1.send(json.dumps({"type": "shoot", "targetId": ids["BRTWO"],
+                                   "weapon": "sniper"}))
+        hit = await recv_type(br2, {"hit"})
+        assert hit["hp"] == 15, hit
+        await br2.send(json.dumps({"type": "heal", "kind": "medkit"}))
+        heal = await recv_type(br2, {"heal"})
+        assert heal["hp"] == 65, heal
+        await br2.send(json.dumps({"type": "heal", "kind": "medkit"}))
+        try:
+            again = await recv_type(br2, {"heal"}, timeout=0.8)
+            raise AssertionError(f"heal cooldown not enforced: {again}")
+        except asyncio.TimeoutError:
+            pass
+        print("PASS server-capped BR heal + cooldown")
+        # kill BRTWO -> placement 3, no respawn; kill BRTHREE -> match_over
+        await asyncio.sleep(1.15)
+        await br1.send(json.dumps({"type": "shoot", "targetId": ids["BRTWO"],
+                                   "weapon": "sniper"}))
+        death = await recv_type(br1, {"death"})
+        assert death["targetId"] == ids["BRTWO"], death
+        assert death["room"]["alive"] == 2, death
+        try:
+            resp = await recv_type(br2, {"respawn"}, timeout=0.7)
+            raise AssertionError(f"BR death must not respawn: {resp}")
+        except asyncio.TimeoutError:
+            pass
+        print("PASS BR death placement/alive, no respawn")
+        await asyncio.sleep(1.15)
+        await br1.send(json.dumps({"type": "shoot", "targetId": ids["BRTHREE"],
+                                   "weapon": "sniper"}))
+        while True:
+            hit3 = await recv_type(br3, {"hit"})
+            if hit3["targetId"] == ids["BRTHREE"]:
+                break
+        assert hit3["hp"] == 15, hit3
+        await asyncio.sleep(1.15)
+        await br1.send(json.dumps({"type": "shoot", "targetId": ids["BRTHREE"],
+                                   "weapon": "sniper"}))
+        over = await recv_type(br1, {"match_over"}, timeout=6)
+        assert over["winnerId"] == ids["BRONE"] and over["placement"] == 1, over
+        print("PASS online BR last-alive match_over:", over["winnerId"] == ids["BRONE"])
+        # joiner after the finish is alive again, ready for rematch
+        async with websockets.connect(WS) as late:
+            await late.send(json.dumps({"type": "join", "code": br_code,
+                                        "name": "LATE", "character": "raven"}))
+            joined = await recv_type(late, {"joined", "error"})
+            assert joined["type"] == "joined" and joined["finished"], joined
+            me = [pl for pl in joined["players"] if pl["name"] == "LATE"][0]
+            assert me["alive"] is True, me
+            print("PASS post-match BR joiner ready for rematch")
+
+    # ---- Phase 8 ONLINE BR duo: pairs, friendly fire, team radio ----
+    async with websockets.connect(WS) as d1, websockets.connect(WS) as d2, \
+            websockets.connect(WS) as d3, websockets.connect(WS) as d4:
+        await d1.send(json.dumps({"type": "create", "mode": "brduo",
+                                  "name": "D1", "character": "raven"}))
+        created = await recv_type(d1, {"created"})
+        assert created["room"]["mode"] == "brduo" and created["team"] == 0, created
+        teams = {"D1": 0}
+        for ws, nm in ((d2, "D2"), (d3, "D3"), (d4, "D4")):
+            await ws.send(json.dumps({"type": "join", "code": created["code"],
+                                      "name": nm, "character": "raven"}))
+            j = await recv_type(ws, {"joined"})
+            teams[nm] = j["team"]
+        assert teams == {"D1": 0, "D2": 0, "D3": 1, "D4": 1}, teams
+        await d1.send(json.dumps({"type": "start"}))
+        started = await recv_type(d1, {"match_started"})
+        for ws in (d2, d3, d4):
+            await recv_type(ws, {"match_started"})
+        ids = {pl["name"]: pl["id"] for pl in started["players"]}
+        pos = {pl["name"]: (pl["x"], pl["z"]) for pl in started["players"]}
+        assert abs(pos["D1"][0] - pos["D2"][0]) <= 8, pos  # duo drops together
+        for ws, x in ((d1, 0), (d2, 2), (d3, 5), (d4, 7)):
+            await ws.send(json.dumps({"type": "state", "x": x, "y": 0, "z": 0, "ry": 0}))
+        await asyncio.sleep(0.25)
+        await d1.send(json.dumps({"type": "shoot", "targetId": ids["D2"],
+                                  "weapon": "sniper"}))
+        rej = await recv_type(d1, {"shot_rejected", "hit"})
+        assert rej["type"] == "shot_rejected" and "friendly" in rej["reason"], rej
+        await d1.send(json.dumps({"type": "radio", "radio": "revive"}))
+        radio = await recv_type(d2, {"radio"})
+        assert radio["text"] == "Revive me!" and radio["team"] == 0, radio
+        try:
+            leaked = await recv_type(d3, {"radio"}, timeout=0.8)
+            raise AssertionError(f"duo radio leaked to enemy duo: {leaked}")
+        except asyncio.TimeoutError:
+            pass
+        print("PASS BR duo pairs + friendly fire off + team radio:", teams)
+        # late joiner mid-BR spectates (alive False) until rematch
+        async with websockets.connect(WS) as late2:
+            await late2.send(json.dumps({"type": "join", "code": created["code"],
+                                         "name": "LATE2", "character": "raven"}))
+            joined = await recv_type(late2, {"joined", "error"})
+            assert joined["type"] == "joined", joined
+            me = [pl for pl in joined["players"] if pl["name"] == "LATE2"][0]
+            assert me["alive"] is False and me["hp"] == 0, me
+            print("PASS late BR joiner is spectator until rematch")
+
+    print("\nALL MULTIPLAYER + PHASE 3-8 TESTS PASSED")
 
 
 if __name__ == "__main__":

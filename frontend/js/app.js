@@ -70,7 +70,7 @@
     if (typeof profile.coins !== 'number') profile.coins = 600;
     if (typeof profile.rp !== 'number' || profile.rp < 0) profile.rp = 0;
     profile.rp = Math.floor(profile.rp);
-    if (['ffa', 'duo', 'squad'].indexOf(profile.onlineMode) < 0) profile.onlineMode = 'ffa';
+    if (['ffa', 'duo', 'squad', 'br', 'brduo'].indexOf(profile.onlineMode) < 0) profile.onlineMode = 'ffa';
     if (!Array.isArray(profile.unlocked)) profile.unlocked = ['raven'];
     if (!profile.custom || typeof profile.custom !== 'object') profile.custom = {};
     if (!profile.mastery || typeof profile.mastery !== 'object') profile.mastery = {};
@@ -88,6 +88,7 @@
     if (window.VSMissions) window.VSMissions.ensure(profile);
     if (window.VSBattlePass) window.VSBattlePass.ensure(profile);
     if (window.VSClan) window.VSClan.ensure(profile);
+    if (window.VSAchievements) window.VSAchievements.ensure(profile);
     saveProfile();
   })();
   function level() { return Math.floor(profile.xp / 500) + 1; }
@@ -492,8 +493,9 @@
       if (window.VSMissions) window.VSMissions.ensure(profile);
       if (window.VSBattlePass) window.VSBattlePass.ensure(profile);
       if (window.VSClan) window.VSClan.ensure(profile);
+      if (window.VSAchievements) window.VSAchievements.ensure(profile);
       saveProfile();
-      renderCards(); renderProfile(); renderCharacterScreen(); renderMissions(); renderBattlePass(); renderClan();
+      renderCards(); renderProfile(); renderCharacterScreen(); renderMissions(); renderBattlePass(); renderClan(); renderAchievements();
     });
   }
 
@@ -512,7 +514,8 @@
     $('gameWrap').classList.remove('hidden');
     $('touchControls').classList.toggle('hidden', !window.VSGame.isTouch());
     var modeLabel = mode === 'br' ? 'BATTLE ROYALE — ' + (profile.brTeam || 'solo').toUpperCase() : mode === 'multiplayer'
-      ? 'ONLINE — ' + (mp.roomMode === 'duo' ? 'DUO 2v2' : mp.roomMode === 'squad' ? 'SQUAD 4v4' : 'FFA') :
+      ? 'ONLINE — ' + (mp.roomMode === 'duo' ? 'DUO 2v2' : mp.roomMode === 'squad' ? 'SQUAD 4v4'
+        : mp.roomMode === 'br' ? 'BR SOLO' : mp.roomMode === 'brduo' ? 'BR DUO' : 'FFA') :
       (MODES.filter(function (m) { return m.id === mode; })[0] || {}).name;
     var opts = {
       playerName: displayName(), clanColor: window.VSClan ? window.VSClan.ensure(profile).color : '#ffffff', character: character(),
@@ -526,6 +529,8 @@
       opts.teamScores = mp.teamScores;
       var me = mp.players.get(mp.myId);
       opts.spawn = me ? [me.x, me.z] : [0, 0];
+      opts.spawnY = me ? (me.y || 0) : 0;
+      opts.zone = mp.zone || null;
       opts.remotes = Array.from(mp.players.values()).filter(function (p) { return p.id !== mp.myId; });
       opts.mp = {
         sendState: function (x, y, z, ry, act) { mpSend({ type: 'state', x: x, y: y, z: z, ry: ry, act: act || 0 }); },
@@ -565,7 +570,26 @@
             window.VSBattlePass.matchXp(result) + missionsDone.length * 15)
         : null;
       var clanGain = window.VSClan ? window.VSClan.applyResult(profile, result) : null;
-      saveProfile(); renderProfile(); renderMissions(); renderBattlePass(); renderClan(); renderClan();
+      if (currentMode === 'multiplayer') result.onlineMode = mp.roomMode || 'ffa';
+      var achUnlocked = window.VSAchievements
+        ? window.VSAchievements.applyResult(profile, result) : [];
+      saveProfile(); renderProfile(); renderMissions(); renderBattlePass(); renderClan(); renderAchievements();
+      achUnlocked.forEach(function (d, i) {
+        setTimeout(function () { achievementToast(d); }, 600 + i * 2600);
+      });
+      if (achUnlocked.length) {
+        var abox = $('endStats');
+        if (abox) {
+          var ael = document.createElement('div');
+          ael.className = 'stat-box mission-done';
+          ael.innerHTML = '<b>🏅 ' + achUnlocked.length + ' ACHIEVEMENT' +
+            (achUnlocked.length > 1 ? 'S' : '') + ' UNLOCKED</b><span>' +
+            achUnlocked.map(function (d) {
+              return d.icon + ' ' + d.name + ' (+🪙' + d.coins + ')';
+            }).join(' · ') + '</span>';
+          abox.appendChild(ael);
+        }
+      }
       showRpResult(rpChange, result);
       if (clanGain && clanGain.gained) {
         var cbox = $('endStats');
@@ -616,10 +640,12 @@
       } else startMatch(currentMode);
     },
     onRematch: function () { mpSend({ type: 'rematch' }); },
+    onRadio: function (id) { mpSend({ type: 'radio', radio: id }); },
+    onHeal: function (kind) { mpSend({ type: 'heal', kind: kind }); },
     onQuit: function () {
       $('gameWrap').classList.add('hidden');
       $('lobby').classList.remove('hidden');
-      bgRunning = true; animateBg(); renderProfile(); renderMissions(); renderBattlePass(); renderClan();
+      bgRunning = true; animateBg(); renderProfile(); renderMissions(); renderBattlePass(); renderClan(); renderAchievements();
     }
   });
 
@@ -962,6 +988,51 @@
     });
   }
 
+  /* ---------- Phase 8 achievements (device-local, 20) ---------- */
+  function achievementToast(def) {
+    var el = $('achievementToast');
+    if (!el) return;
+    el.innerHTML = '<span class="ach-toast-icon">' + def.icon + '</span>' +
+      '<span><b>ACHIEVEMENT UNLOCKED</b><br>' + escapeHtml(def.name) +
+      ' · +🪙' + def.coins + '</span>';
+    el.classList.remove('hidden');
+    el.classList.add('show');
+    if (window.VSAudio.uiConfirm) { window.VSAudio.unlock(); window.VSAudio.uiConfirm(); }
+    clearTimeout(achievementToast._t);
+    achievementToast._t = setTimeout(function () {
+      el.classList.remove('show'); el.classList.add('hidden');
+    }, 3400);
+  }
+  function renderAchievements() {
+    if (!window.VSAchievements || !$('achievementGrid')) return;
+    var rows = window.VSAchievements.progress(profile);
+    var done = rows.filter(function (r) { return r.unlocked; }).length;
+    var count = $('achievementCount');
+    if (count) count.textContent = '🏅 ' + done + ' / ' + rows.length + ' UNLOCKED';
+    $('achievementGrid').innerHTML = rows.map(function (r) {
+      return '<div class="ach-card' + (r.unlocked ? ' unlocked' : '') + '">' +
+        '<div class="ach-icon">' + r.def.icon + '</div>' +
+        '<div class="ach-name">' + escapeHtml(r.def.name) +
+        (r.unlocked ? ' ✓' : '') + '</div>' +
+        '<div class="ach-desc">' + escapeHtml(r.def.desc) + '</div>' +
+        '<div class="ach-bar"><div style="width:' + r.pct + '%"></div></div>' +
+        '<div class="ach-meta"><span>' + r.value + ' / ' + r.target + '</span>' +
+        '<span>🪙' + r.def.coins + '</span></div></div>';
+    }).join('');
+  }
+  /* Retroactive: profile totals earned before Phase 8 count too. */
+  function checkAchievementsRetro() {
+    if (!window.VSAchievements) return;
+    var unlocked = window.VSAchievements.applyResult(profile, {});
+    if (unlocked.length) {
+      saveProfile(); renderProfile();
+      unlocked.forEach(function (d, i) {
+        setTimeout(function () { achievementToast(d); }, 900 + i * 2600);
+      });
+    }
+    renderAchievements();
+  }
+
   /* ---------- Phase 7 clan / friends lite (device-local) ---------- */
   function renderClan() {
     if (!window.VSClan || !$('clanTitle')) return;
@@ -1130,7 +1201,7 @@
 
   /* ---------- multiplayer client ---------- */
   var mp = { ws: null, code: null, myId: null, players: new Map(), rttMs: 0, pingTimer: null,
-             roomMode: 'ffa', myTeam: null, teamScores: [0, 0], chatChannel: 'all' };
+             roomMode: 'ffa', myTeam: null, teamScores: [0, 0], chatChannel: 'all', zone: null };
   function mpStatus(text, cls) {
     var el = $('mpStatus'); el.textContent = text;
     el.className = 'mp-status' + (cls ? ' ' + cls : '');
@@ -1145,9 +1216,9 @@
   }
   function renderMpPlayers() {
     $('mpPlayers').innerHTML = Array.from(mp.players.values()).map(function (p) {
-      var team = (mp.roomMode !== 'ffa' && p.team != null)
-        ? ' · <span class="team-tag team-' + p.team + '">' +
-          (p.team === mp.myTeam ? '◆ YOUR TEAM' : 'ENEMY TEAM') + '</span>' : '';
+      var team = (mp.roomMode !== 'ffa' && mp.roomMode !== 'br' && p.team != null)
+        ? ' · <span class="team-tag team-' + (p.team % 2) + '">' +
+          (p.team === mp.myTeam ? '◆ YOUR DUO' : 'DUO ' + (p.team + 1)) + '</span>' : '';
       return '<li>' + escapeHtml(p.name) + (p.id === mp.myId ? ' (YOU)' : '') +
              ' · ' + window.VSCharacters.byId(p.character).name + team + '</li>';
     }).join('');
@@ -1196,7 +1267,8 @@
         case 'created': case 'joined':
           mp.code = msg.code; mp.myId = msg.playerId;
           if (msg.room) { mp.roomMode = msg.room.mode || 'ffa';
-            mp.teamScores = msg.room.teamScores || [0, 0]; }
+            mp.teamScores = msg.room.teamScores || [0, 0];
+            mp.zone = msg.room.zone || null; }
           mp.myTeam = (msg.team != null ? msg.team : null);
           updateChatChannelBtn();
           mp.players = new Map(msg.players.map(function (p) { return [p.id, p]; }));
@@ -1209,11 +1281,17 @@
               : (msg.type === 'created' ? 'Room created! Send friends the INVITE LINK below (or code ' + msg.code + ').'
                                         : 'Joined room ' + msg.code + '.')) +
             ' Press START MATCH when your squad is ready.' +
-            (mp.roomMode !== 'ffa' ? ' You are on ' + (mp.myTeam === 0 ? 'TEAM 1 ◆' : 'TEAM 2 ◆') +
-              ' — friendly fire is OFF, first team to 10 wins.' : ''), 'ok');
+            ((mp.roomMode === 'br' || mp.roomMode === 'brduo')
+              ? ' Online BR: parachute drop, server zone, no respawns — last ' +
+                (mp.roomMode === 'brduo' ? 'team (friendly fire OFF)' : 'player') +
+                ' wins. Loot is client-side.'
+              : mp.roomMode !== 'ffa' ? ' You are on ' + (mp.myTeam === 0 ? 'TEAM 1 ◆' : 'TEAM 2 ◆') +
+                ' — friendly fire is OFF, first team to 10 wins.' : ''), 'ok');
           $('mpRematchStatus').classList.add('hidden');
           chatLine('VOID', 'Welcome to room ' + msg.code + ' (' +
-            (mp.roomMode === 'duo' ? 'DUO 2v2' : mp.roomMode === 'squad' ? 'SQUAD 4v4' : 'FFA') + ')');
+            (mp.roomMode === 'duo' ? 'DUO 2v2' : mp.roomMode === 'squad' ? 'SQUAD 4v4'
+              : mp.roomMode === 'br' ? 'ONLINE BR SOLO' : mp.roomMode === 'brduo' ? 'ONLINE BR DUO'
+              : 'FFA') + ')');
           break;
         case 'player_joined':
           mp.players.set(msg.player.id, msg.player); renderMpPlayers();
@@ -1249,7 +1327,8 @@
           window.VSGame.remoteHit(msg.targetId, msg.shooterId, msg.hp, mp.myId, msg.damage, msg.zone);
           break;
         case 'death':
-          if (msg.room) mp.teamScores = msg.room.teamScores || mp.teamScores;
+          if (msg.room) { mp.teamScores = msg.room.teamScores || mp.teamScores;
+            if (msg.room.zone) mp.zone = msg.room.zone; }
           window.VSGame.remoteDeath(msg.targetId, msg.killerId, msg.scores, mp.myId, nameOf, msg.room);
           break;
         case 'respawn':
@@ -1257,7 +1336,8 @@
           break;
         case 'match_started':
           if (msg.room) { mp.roomMode = msg.room.mode || mp.roomMode;
-            mp.teamScores = msg.room.teamScores || [0, 0]; }
+            mp.teamScores = msg.room.teamScores || [0, 0];
+            mp.zone = msg.room.zone || null; }
           if (Array.isArray(msg.players)) {
             var meNow = msg.players.filter(function (p) { return p.id === mp.myId; })[0];
             if (meNow) mp.myTeam = (meNow.team != null ? meNow.team : null);
@@ -1266,12 +1346,17 @@
             mp.players = new Map(msg.players.map(function (p) { return [p.id, p]; }));
           renderMpPlayers();
           $('mpRematchStatus').classList.add('hidden');
-          if (msg.rematch) chatLine('VOID', '⚔ REMATCH! Scores reset, teams kept — first to 10 again.');
+          if (msg.rematch) chatLine('VOID', (mp.roomMode === 'br' || mp.roomMode === 'brduo')
+            ? '⚔ REMATCH! New parachute drop, zone reset — last one standing again.'
+            : '⚔ REMATCH! Scores reset, teams kept — first to 10 again.');
           startMatch('multiplayer');
           break;
         case 'match_over': {
           if (msg.room) mp.teamScores = msg.room.teamScores || mp.teamScores;
-          var overTxt = msg.winnerTeam != null
+          var overTxt = (mp.roomMode === 'br' || mp.roomMode === 'brduo')
+            ? '🏆 ' + nameOf(msg.winnerId) + ' wins Online BR' +
+              (msg.placement ? ' — you placed #' + msg.placement : '') + '!'
+            : msg.winnerTeam != null
             ? '🏆 ' + (msg.winnerTeam === mp.myTeam ? 'YOUR TEAM' : 'ENEMY TEAM') +
               ' wins ' + mp.teamScores[msg.winnerTeam] + '–' + mp.teamScores[1 - msg.winnerTeam] + '!'
             : '🏆 ' + nameOf(msg.winnerId) + ' wins the match!';
@@ -1292,6 +1377,18 @@
         }
         case 'chat':
           chatLine(msg.from, msg.text, msg.channel);
+          break;
+        case 'radio':
+          chatLine(msg.from || 'TEAM', '📻 ' + msg.text, msg.team != null ? 'team' : 'all');
+          if (window.VSGame.receiveRadio) window.VSGame.receiveRadio(msg);
+          break;
+        case 'zone':
+          mp.zone = msg.zone || mp.zone;
+          if (window.VSGame.setZone) window.VSGame.setZone(msg.zone, msg.alive);
+          break;
+        case 'heal':
+          if (msg.playerId === mp.myId && window.VSGame.setHp)
+            window.VSGame.setHp(msg.hp);
           break;
         case 'error':
           mpStatus(msg.message, 'err');
@@ -1342,15 +1439,15 @@
   });
   function updateChatChannelBtn() {
     var btn = $('mpChatChannel'); if (!btn) return;
-    var teamRoom = mp.roomMode && mp.roomMode !== 'ffa';
+    var teamRoom = mp.roomMode && mp.roomMode !== 'ffa' && mp.roomMode !== 'br';
     if (!teamRoom) mp.chatChannel = 'all';
     btn.textContent = mp.chatChannel === 'team' ? '◆ TEAM' : 'ALL';
     btn.classList.toggle('active', mp.chatChannel === 'team');
-    btn.title = teamRoom ? 'Toggle team / all chat' : 'Team chat opens in Duo/Squad rooms';
+    btn.title = teamRoom ? 'Toggle team / all chat' : 'Team chat opens in Duo/Squad/BR Duo rooms';
   }
   if ($('mpChatChannel')) $('mpChatChannel').addEventListener('click', function () {
-    if (!mp.roomMode || mp.roomMode === 'ffa') {
-      chatLine('VOID', 'Team chat is for Duo 2v2 / Squad 4v4 rooms — this room is FFA (all chat).');
+    if (!mp.roomMode || mp.roomMode === 'ffa' || mp.roomMode === 'br') {
+      chatLine('VOID', 'Team chat is for Duo/Squad/BR Duo rooms — this room is all chat.');
       return;
     }
     mp.chatChannel = mp.chatChannel === 'team' ? 'all' : 'team';
@@ -1892,7 +1989,7 @@
     window.VSAudio.unlock(); window.VSAudio.setSettings(settings);
   }, { once: true });
   window.VSAudio.setSettings(settings);
-  renderCards(); renderProfile(); renderMissions(); renderBattlePass(); renderClan(); bindSettings(); drawMapPreview(); animateBg(); fetchLeaderboard();
+  renderCards(); renderProfile(); renderMissions(); renderBattlePass(); renderClan(); bindSettings(); drawMapPreview(); animateBg(); fetchLeaderboard(); checkAchievementsRetro();
 
   /* App shortcuts: ?go=modes|multiplayer|characters opens that panel. */
   (function () {

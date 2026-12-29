@@ -88,6 +88,8 @@
     grenadeWarn: function () { tone(1560, 0.07, 0.18, 'square'); },
     pickup: function () { tone(740, 0.1, 0.22, 'triangle'); setTimeout(function () { tone(1180, 0.16, 0.22, 'triangle'); }, 80); },
     uiConfirm: function () { tone(880, 0.08, 0.18, 'triangle'); setTimeout(function () { tone(1320, 0.12, 0.16, 'triangle'); }, 70); },
+    /* Phase 8 radio quick-chat: double squelch beep (synthesized) */
+    radio: function () { tone(1560, 0.05, 0.14, 'square'); setTimeout(function () { tone(1560, 0.05, 0.14, 'square'); }, 80); },
     wind: function (level) {
       if (level <= 0.01) {
         if (windGain && ctx) windGain.gain.setTargetAtTime(0, ctx.currentTime, 0.12);

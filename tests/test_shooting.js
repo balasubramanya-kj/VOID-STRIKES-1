@@ -238,8 +238,8 @@ assert.strictEqual(M.dateKey(new Date(2026, 11, 29)), '2026-12-29');
 assert.strictEqual(M.weekKey(new Date(2026, 11, 29)), '2026-12-28');
 assert.strictEqual(M.weekKey(new Date(2026, 11, 28)), '2026-12-28');
 assert.strictEqual(M.weekKey(new Date(2027, 0, 3)), '2026-12-28'); // Sunday
-let prof = { coins: 100, rp: 50 };
-let done = M.applyResult(prof,
+let achProf = { coins: 100, rp: 50 };
+let done = M.applyResult(achProf,
   { mode: 'br', won: true, placement: 1, kills: 10, headshots: 5,
     revives: 2, lootPickups: 8, vehicleDistance: 650 },
   new Date(2026, 11, 29));
@@ -247,28 +247,28 @@ const doneIds = done.map(d => d.id).sort();
 assert.deepStrictEqual(doneIds,
   ['d_drive', 'd_head', 'd_kills', 'd_loot', 'd_revive'],
   'all daily missions complete: ' + doneIds);
-assert.strictEqual(prof.missions.weekly.w_wins.progress, 1);
-assert.strictEqual(prof.missions.weekly.w_top3.progress, 1);
-assert.strictEqual(prof.missions.weekly.w_kills.progress, 10);
+assert.strictEqual(achProf.missions.weekly.w_wins.progress, 1);
+assert.strictEqual(achProf.missions.weekly.w_top3.progress, 1);
+assert.strictEqual(achProf.missions.weekly.w_kills.progress, 10);
 // claim pays once, then refuses
-let claim = M.claim(prof, 'daily', 'd_kills', new Date(2026, 11, 29));
+let claim = M.claim(achProf, 'daily', 'd_kills', new Date(2026, 11, 29));
 assert(claim && claim.coins === 120 && claim.rp === 15);
-assert.strictEqual(prof.coins, 220); assert.strictEqual(prof.rp, 65);
-assert.strictEqual(M.claim(prof, 'daily', 'd_kills', new Date(2026, 11, 29)), null, 'no double claim');
-assert.strictEqual(M.claim(prof, 'weekly', 'w_kills', new Date(2026, 11, 29)), null, 'incomplete not claimable');
-assert.strictEqual(M.claim(prof, 'daily', 'nope', new Date(2026, 11, 29)), null, 'unknown mission');
+assert.strictEqual(achProf.coins, 220); assert.strictEqual(achProf.rp, 65);
+assert.strictEqual(M.claim(achProf, 'daily', 'd_kills', new Date(2026, 11, 29)), null, 'no double claim');
+assert.strictEqual(M.claim(achProf, 'weekly', 'w_kills', new Date(2026, 11, 29)), null, 'incomplete not claimable');
+assert.strictEqual(M.claim(achProf, 'daily', 'nope', new Date(2026, 11, 29)), null, 'unknown mission');
 // progress caps at target; negative stats ignored
-M.applyResult(prof, { mode: 'tdm', kills: 999, headshots: -5 }, new Date(2026, 11, 29));
-assert.strictEqual(prof.missions.weekly.w_kills.progress, 60, 'capped at target');
-assert.strictEqual(prof.missions.weekly.w_head.progress, 5, 'negative ignored');
+M.applyResult(achProf, { mode: 'tdm', kills: 999, headshots: -5 }, new Date(2026, 11, 29));
+assert.strictEqual(achProf.missions.weekly.w_kills.progress, 60, 'capped at target');
+assert.strictEqual(achProf.missions.weekly.w_head.progress, 5, 'negative ignored');
 // next day resets daily, keeps weekly (same week)
-M.ensure(prof, new Date(2026, 11, 30));
-assert.strictEqual(prof.missions.daily.d_kills.progress, 0, 'daily reset');
-assert.strictEqual(prof.missions.daily.d_kills.claimed, false);
-assert.strictEqual(prof.missions.weekly.w_kills.progress, 60, 'weekly kept');
+M.ensure(achProf, new Date(2026, 11, 30));
+assert.strictEqual(achProf.missions.daily.d_kills.progress, 0, 'daily reset');
+assert.strictEqual(achProf.missions.daily.d_kills.claimed, false);
+assert.strictEqual(achProf.missions.weekly.w_kills.progress, 60, 'weekly kept');
 // next Monday resets weekly
-M.ensure(prof, new Date(2027, 0, 4));
-assert.strictEqual(prof.missions.weekly.w_kills.progress, 0, 'weekly reset');
+M.ensure(achProf, new Date(2027, 0, 4));
+assert.strictEqual(achProf.missions.weekly.w_kills.progress, 0, 'weekly reset');
 // corrupt profile data is repaired/clamped
 let bad = { missions: { dailyKey: '2026-12-29', weeklyKey: '2026-12-28',
   daily: { d_kills: { progress: 9999, claimed: 1 } }, weekly: {} } };
@@ -498,4 +498,77 @@ assert.strictEqual(TR.grade(3000, 30), 'A — SHARPSHOOTER', 'S needs accuracy t
 assert.strictEqual(TR.grade(0, 0), 'E — KEEP PRACTISING');
 console.log('PASS Phase 7 aim trainer scoring/grades');
 
-console.log('\nALL SHOOTING + PHASE 2-7 LOGIC TESTS PASSED');
+
+// --- Phase 8 radio quick-chat ---
+const RADIO = T.radio;
+assert.strictEqual(RADIO.MESSAGES.length, 6);
+['enemy','help','go','revive'].forEach(id => assert(RADIO.message(id), id));
+assert.strictEqual(RADIO.message('nope'), null);
+assert.strictEqual(RADIO.reply('help', 'ALLY-RAVEN').text, 'Hang on — coming to you!');
+assert.strictEqual(RADIO.reply('help', null), null);
+console.log('PASS Phase 8 radio messages + bot replies');
+
+// --- Phase 8 achievements (20, retroactive, coins once, corrupt repair) ---
+const ACH = T.achievements;
+assert.strictEqual(ACH.DEFS.length, 20);
+assert.strictEqual(new Set(ACH.DEFS.map(d => d.id)).size, 20, 'unique achIds');
+let achP8 = { coins: 600, kills: 60, wins: 3, matches: 30, rp: 1300,
+  unlocked: ['raven','ghost','nova','blaze','venom'],
+  pass: { xp: 1050 }, clan: { xp: 900 },
+  achievements: { bogus_id: 1 }, achStats: { headshots: -5, revives: 'x' } };
+let achUnlocked = ACH.applyResult(achP8, { mode: 'br', won: true, placement: 1,
+  headshots: 30, revives: 12, lootPickups: 55, vehicleDistance: 6000,
+  damageDealt: 6000 });
+let achIds = achUnlocked.map(d => d.id);
+['first_blood','kills_50','win_1','matches_25','br_win','head_25','revive_10',
+ 'loot_50','drive_5k','damage_5k','rp_gold','operators_5','pass_10']
+  .forEach(id => assert(achIds.includes(id), 'achUnlocked ' + id));
+assert(!achP8.achievements.bogus_id, 'corrupt id repaired');
+assert(achP8.coins > 600, 'coins paid ' + achP8.coins);
+let achCoinsAfter = achP8.coins;
+assert.strictEqual(ACH.applyResult(achP8, {}).length, 0, 'no double unlock');
+assert.strictEqual(achP8.coins, achCoinsAfter, 'no double coin pay');
+let achP8b = { coins: 0, kills: 0, wins: 0, matches: 0, rp: 0, unlocked: ['raven'] };
+let achU2 = ACH.applyResult(achP8b, { mode: 'multiplayer', onlineMode: 'brduo',
+  won: true, placement: 1 });
+assert(achU2.map(d => d.id).includes('online_br_win'), 'online BR win achievement');
+assert(achU2.map(d => d.id).includes('br_win'), 'counts as BR win too');
+let achProg = ACH.progress(achP8b);
+assert.strictEqual(achProg.length, 20);
+assert(achProg.every(r => r.pct >= 0 && r.pct <= 100));
+console.log('PASS Phase 8 achievements (20, retroactive, once-only coins)');
+
+// --- Phase 8 online BR helpers + rp/missions count online BR as BR ---
+const OBR = T.onlineBr;
+assert(OBR.isOnlineBr('br') && OBR.isOnlineBr('brduo') && !OBR.isOnlineBr('ffa'));
+assert.strictEqual(OBR.aliveCount([{alive:true},{alive:false},{alive:true}]), 2);
+assert.strictEqual(OBR.winner([{id:'a',alive:true},{id:'b',alive:true}], 'br'), null);
+assert.strictEqual(OBR.winner([{id:'a',alive:true},{id:'b',alive:false}], 'br').winnerId, 'a');
+assert.strictEqual(OBR.winner(
+  [{id:'a',alive:true,team:2},{id:'b',alive:true,team:2},{id:'c',alive:false,team:1}],
+  'brduo').winnerTeam, 2);
+assert.strictEqual(OBR.winner(
+  [{id:'a',alive:true,team:0},{id:'b',alive:true,team:1}], 'brduo'), null);
+assert(T.rpDelta({ mode: 'multiplayer', onlineMode: 'br', placement: 1,
+  kills: 3, won: true }, 0) > 40, 'online BR placement RP');
+console.log('PASS Phase 8 online BR winner/alive/RP helpers');
+
+// --- Phase 8 motorbike vs buggy8 specs/lean/physics ---
+assert(T.vehicleSpec('bike').maxSpeed > T.vehicleSpec('buggy').maxSpeed, 'bike8 faster');
+assert(T.vehicleSpec('bike').hp < T.vehicleSpec('buggy').hp, 'bike8 fragile');
+assert.strictEqual(T.vehicleSpec('bike').seats, 1);
+assert.strictEqual(T.vehicleSpec('buggy').seats, 2, 'buggy8 passenger seat');
+assert(Math.abs(T.vehicleLean('bike', 30, 1)) > Math.abs(T.vehicleLean('buggy', 30, 1)) * 3,
+  'bike8 leans hard');
+assert.strictEqual(T.vehicleLean('bike', 0, 1), 0, 'no lean parked');
+let bike8 = { x: 0, z: 0, yaw: 0, speed: 0, kind: 'bike' };
+let buggy8 = { x: 0, z: 0, yaw: 0, speed: 0, kind: 'buggy' };
+for (let i = 0; i < 300; i++) {
+  bike8 = T.vehicleStep(bike8, { throttle: 1, steer: 0 }, 1 / 60);
+  buggy8 = T.vehicleStep(buggy8, { throttle: 1, steer: 0 }, 1 / 60);
+}
+assert(bike8.speed > buggy8.speed + 5, 'bike8 top speed ' + bike8.speed + ' vs ' + buggy8.speed);
+assert(bike8.z > buggy8.z, 'bike8 covers more ground');
+console.log('PASS Phase 8 motorbike specs/lean/physics + buggy8 seats');
+
+console.log('\nALL SHOOTING + PHASE 2-8 LOGIC TESTS PASSED');

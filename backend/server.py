@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES X — multiplayer + static file server (v2.6.0)
+VOID STRIKES X — multiplayer + static file server (v2.7.0)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -9,7 +9,8 @@ One process, one port (PORT env, default 8765):
   - WS    /ws              -> rooms, position sync, server-validated hits,
                               submit_result (usable before joining a room)
 
-Rooms hold 2-8 players (FFA 8, Duo 2v2 = 4, Squad 4v4 = 8).
+Rooms hold 2-8 players (FFA 8, Duo 2v2 = 4, Squad 4v4 = 8,
+Online BR lite Solo/Duo = 8, server-timed shrinking zone, no respawns).
 The server owns health, kills, team score and friendly-fire rules.
 v1.6 lag compensation: the server keeps a 1s ring buffer of every
 player's positions. A shot claim carries the camera-ray origin/direction
@@ -50,10 +51,22 @@ ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 PORT = int(os.environ.get("PORT", "8765"))
 MAX_PLAYERS = 8
-VERSION = "2.6.0"
+VERSION = "2.7.0"
 SEASON = "SEASON 1 \u2014 VOID AWAKENING"
 # Phase 3 online squad modes: host picks at create; Quick Match is FFA only.
-ROOM_MODES = {"ffa": {"max": 8}, "duo": {"max": 4}, "squad": {"max": 8}}
+ROOM_MODES = {"ffa": {"max": 8}, "duo": {"max": 4}, "squad": {"max": 8},
+              "br": {"max": 8}, "brduo": {"max": 8}}  # Phase 8 online BR lite
+BR_MODES = {"br", "brduo"}
+# Server-timed zone: (wait_s, shrink_s, target_radius, dps outside).
+# Radius is interpolated server-side and broadcast every second, so
+# every client sees the same wall; damage is applied by the server.
+BR_ZONE_PHASES = [(20, 15, 64, 2), (18, 14, 44, 4), (15, 12, 28, 7),
+                  (12, 10, 16, 11), (10, 8, 8, 16)]
+BR_SPAWNS = [(-52, -36), (52, -36), (-52, 40), (52, 62),
+             (0, -64), (0, 64), (-64, -8), (64, 14)]
+RADIO_MESSAGES = {"enemy": "Enemy spotted!", "help": "Need help!",
+                  "go": "Let's go!", "revive": "Revive me!",
+                  "loot": "Loot here!", "zone": "Get to zone!"}
 TEAM_TARGET_SCORE = 10
 
 # Server-side weapon table — the client cannot invent damage values.
@@ -326,6 +339,9 @@ class Player:
         self.last_weapon = None
         self.room = None
         self.team = None  # Phase 3: 0/1 in duo/squad rooms, None in FFA
+        self.placement = None  # Phase 8 online BR final placement
+        self.heal_at = 0.0     # Phase 8 server-capped BR heal cooldown
+        self.radio_at = 0.0    # Phase 8 radio rate limit
         self.history = deque()
 
     def record(self, now=None):
@@ -357,7 +373,7 @@ class Player:
                 "custom": self.custom, "act": self.act,
                 "x": self.x, "y": self.y, "z": self.z, "ry": self.ry,
                 "hp": self.hp, "kills": self.kills, "deaths": self.deaths,
-                "alive": self.alive, "team": self.team}
+                "alive": self.alive, "team": self.team, "placement": self.placement}
 
 
 class Room:
@@ -371,23 +387,60 @@ class Room:
         self.host_id = None
         self.rematch_votes = set()
         self.team_scores = [0, 0]  # duo/squad: first team to 10
+        # Phase 8 online BR lite: server owns zone timing + alive count.
+        self.zone = {"x": 0.0, "z": 0.0, "radius": 92.0, "target": 92.0,
+                     "phase": 1, "dps": 0, "timer": BR_ZONE_PHASES[0][0]}
+        self.zone_task = None
+        self.br_total = 0
 
     def info(self):
         return {"mode": self.mode, "maxPlayers": self.max_players,
                 "teamScores": list(self.team_scores),
-                "targetScore": TEAM_TARGET_SCORE}
+                "targetScore": TEAM_TARGET_SCORE,
+                "zone": dict(self.zone) if self.mode in BR_MODES else None,
+                "alive": sum(1 for p in self.players.values() if p.alive),
+                "started": self.started, "finished": self.finished}
 
 
 def assign_team(room, player):
-    """Balanced teams: join the smaller side (ties -> team 0)."""
-    if room.mode == "ffa":
+    """Balanced teams: join the smaller side (ties -> team 0).
+    BR Duo pairs players into up to four 2-player teams (0..3)."""
+    if room.mode in ("ffa", "br"):
         player.team = None
+        return
+    if room.mode == "brduo":
+        counts = [0, 0, 0, 0]
+        for p in room.players.values():
+            if p is not player and p.team in (0, 1, 2, 3):
+                counts[p.team] += 1
+        open_teams = [t for t in range(4) if counts[t] < 2]
+        # Fill pairs in order: 4 players = two full duos, not 4 solos.
+        player.team = min(open_teams or [0])
         return
     counts = [0, 0]
     for p in room.players.values():
         if p is not player and p.team in (0, 1):
             counts[p.team] += 1
     player.team = 0 if counts[0] <= counts[1] else 1
+
+
+def br_alive_players(room):
+    return [p for p in room.players.values() if p.alive]
+
+
+def br_alive_teams(room):
+    if room.mode == "brduo":
+        return sorted({p.team for p in br_alive_players(room)
+                       if p.team is not None})
+    return [p.id for p in br_alive_players(room)]
+
+
+def br_placement_for(room, player):
+    """Placement at elimination: teams still alive (incl. yours) for
+    duo, players still alive (incl. you) for solo."""
+    if room.mode == "brduo":
+        return max(1, len(br_alive_teams(room)))
+    return max(1, len(br_alive_players(room)))
 
 
 rooms = {}
@@ -399,19 +452,29 @@ def player_count():
 
 
 async def start_match(room, rematch=False):
-    """Server-owned reset + start: hp/scores/spawns all reset here."""
+    """Server-owned reset + start: hp/scores/spawns all reset here.
+    Online BR: parachute spawns (y=100), server zone clock starts."""
+    if room.zone_task and not room.zone_task.done():
+        room.zone_task.cancel()
+    room.zone_task = None
     room.started = True
     room.finished = False
     room.rematch_votes.clear()
     room.team_scores = [0, 0]
+    room.zone = {"x": 0.0, "z": 0.0, "radius": 92.0, "target": 92.0,
+                 "phase": 1, "dps": 0, "timer": BR_ZONE_PHASES[0][0]}
+    room.br_total = len(room.players)
     for pl in room.players.values():  # rematch keeps teams; fill any gaps
-        if room.mode != "ffa" and pl.team not in (0, 1):
+        valid = (0, 1, 2, 3) if room.mode == "brduo" else (0, 1)
+        if room.mode not in ("ffa", "br") and pl.team not in valid:
             assign_team(room, pl)
     for pl in room.players.values():
         pl.hp = 100
         pl.kills = 0
         pl.deaths = 0
         pl.alive = True
+        pl.placement = None
+        pl.heal_at = 0.0
         pl.last_shot = 0.0
         pl.pellet_burst_at = 0.0
         pl.pellet_burst_count = 0
@@ -420,6 +483,148 @@ async def start_match(room, rematch=False):
     await broadcast(room, {"type": "match_started", "code": room.code,
                            "rematch": rematch, "room": room.info(),
                            "players": [pl.public() for pl in room.players.values()]})
+    if room.mode in BR_MODES:
+        if len(room.players) <= 1:
+            await check_br_win(room)
+        else:
+            room.zone_task = asyncio.create_task(br_zone_loop(room))
+
+
+async def br_zone_loop(room):
+    """Authoritative BR zone: wait -> shrink (radius interpolated,
+    centre drifts) -> repeat; 1s ticks damage players outside.
+    Parachuting players above 25m are not zone-damaged yet."""
+    try:
+        for phase_idx, (wait, shrink, target, dps) in enumerate(BR_ZONE_PHASES):
+            room.zone["phase"] = phase_idx + 1
+            room.zone["target"] = float(target)
+            room.zone["dps"] = dps
+            room.zone["timer"] = wait
+            tick = 1.0 if wait >= 2 else 0.1
+            for _ in range(max(1, math.ceil(wait / tick))):
+                await asyncio.sleep(tick)
+                if room.finished or not room.players:
+                    return
+                room.zone["timer"] = max(0, room.zone["timer"] - tick)
+                await broadcast(room, {"type": "zone", "zone": dict(room.zone),
+                                       "alive": len(br_alive_players(room))})
+            start_radius = room.zone["radius"]
+            start_x, start_z = room.zone["x"], room.zone["z"]
+            end_x = max(-30.0, min(30.0, start_x + random.uniform(-12, 12)))
+            end_z = max(-30.0, min(30.0, start_z + random.uniform(-12, 12)))
+            tick = 1.0 if shrink >= 2 else 0.1
+            steps = max(1, math.ceil(shrink / tick))
+            for step in range(1, steps + 1):
+                await asyncio.sleep(tick)
+                if room.finished or not room.players:
+                    return
+                f = step / steps
+                room.zone["radius"] = start_radius + (target - start_radius) * f
+                room.zone["x"] = start_x + (end_x - start_x) * f
+                room.zone["z"] = start_z + (end_z - start_z) * f
+                room.zone["timer"] = max(0, shrink - step * tick)
+                await br_zone_tick(room, tick)
+                await broadcast(room, {"type": "zone", "zone": dict(room.zone),
+                                       "alive": len(br_alive_players(room))})
+        # Final circle: keep ticking at max damage until one team remains.
+        room.zone["dps"] = 22
+        while not room.finished and room.players:
+            await asyncio.sleep(1)
+            await br_zone_tick(room)
+            await broadcast(room, {"type": "zone", "zone": dict(room.zone),
+                                   "alive": len(br_alive_players(room))})
+    except asyncio.CancelledError:
+        pass
+
+
+async def br_zone_tick(room, tick_seconds=1.0):
+    z = room.zone
+    for pl in list(br_alive_players(room)):
+        if pl.y > 25:  # still parachuting in
+            continue
+        if math.hypot(pl.x - z["x"], pl.z - z["z"]) > z["radius"]:
+            await apply_damage(room, pl, None,
+                               float(z["dps"]) * tick_seconds, "zone")
+
+
+async def check_br_win(room):
+    """Last player (solo) / last team (duo) standing wins. Server-owned."""
+    if room.mode not in BR_MODES or room.finished or not room.started:
+        return False
+    alive = br_alive_players(room)
+    teams = br_alive_teams(room)
+    if len(teams) > 1:
+        return False
+    room.finished = True
+    room.rematch_votes.clear()
+    if (room.zone_task and not room.zone_task.done()
+            and room.zone_task is not asyncio.current_task()):
+        room.zone_task.cancel()
+    winner = alive[0] if alive else None
+    winner_team = teams[0] if (room.mode == "brduo" and teams) else None
+    for pl in alive:
+        pl.placement = 1
+    scores = {p.id: {"kills": p.kills, "deaths": p.deaths, "team": p.team,
+                     "placement": p.placement}
+              for p in room.players.values()}
+    await broadcast(room, {"type": "match_over",
+                           "winnerId": winner.id if winner else None,
+                           "winnerTeam": winner_team,
+                           "placement": 1, "room": room.info(),
+                           "scores": scores})
+    return True
+
+
+async def apply_damage(room, target, killer, damage, zone_name="torso",
+                       rewind_ms=0.0):
+    """Single server damage path for shots + BR zone. Owns death,
+    placement, team score, respawn (non-BR) and match-over."""
+    if not target.alive or room.finished:
+        return
+    damage = round(float(damage), 1)
+    target.hp -= damage
+    await broadcast(room, {"type": "hit", "targetId": target.id,
+                           "shooterId": killer.id if killer else None,
+                           "damage": damage, "zone": zone_name,
+                           "rewindMs": round(rewind_ms),
+                           "hp": max(target.hp, 0),
+                           "alive": len(br_alive_players(room))
+                           if room.mode in BR_MODES else None})
+    if target.hp > 0:
+        return
+    if room.mode in BR_MODES:
+        target.placement = br_placement_for(room, target)
+    target.hp = 0
+    target.alive = False
+    target.deaths += 1
+    if killer is not None:
+        killer.kills += 1
+        if room.mode in ("duo", "squad") and killer.team in (0, 1):
+            room.team_scores[killer.team] += 1
+    scores = {p.id: {"kills": p.kills, "deaths": p.deaths, "team": p.team,
+                     "placement": p.placement}
+              for p in room.players.values()}
+    await broadcast(room, {"type": "death", "targetId": target.id,
+                           "killerId": killer.id if killer else None,
+                           "placement": target.placement,
+                           "alive": len(br_alive_players(room)),
+                           "scores": scores, "room": room.info()})
+    if room.mode in BR_MODES:
+        await check_br_win(room)
+        return
+    team_won = (killer is not None and room.mode in ("duo", "squad")
+                and killer.team in (0, 1)
+                and room.team_scores[killer.team] >= TEAM_TARGET_SCORE)
+    ffa_won = (killer is not None and room.mode == "ffa"
+               and killer.kills >= TEAM_TARGET_SCORE)
+    if (team_won or ffa_won) and not room.finished:
+        room.finished = True
+        room.rematch_votes.clear()
+        await broadcast(room, {"type": "match_over", "winnerId": killer.id,
+                               "winnerTeam": killer.team if team_won else None,
+                               "room": room.info(), "scores": scores})
+    else:
+        asyncio.create_task(respawn(target, room))
 
 
 async def rematch_status(room):
@@ -464,6 +669,18 @@ async def broadcast(room, payload, exclude=None):
 
 
 def place_at_spawn(player, room):
+    if room.mode in BR_MODES:
+        idx = list(room.players).index(player.id) % len(BR_SPAWNS)
+        player.x, player.z = BR_SPAWNS[idx]
+        if room.mode == "brduo":  # duo partners drop together
+            mates = [p.id for p in room.players.values() if p.team == player.team]
+            base = BR_SPAWNS[(player.team or 0) % len(BR_SPAWNS)]
+            off = mates.index(player.id) * 7
+            player.x, player.z = base[0] + off, base[1] + off
+        player.y = 100.0  # parachute start, synced to every client
+        player.history.clear()
+        player.record()
+        return
     if room.mode != "ffa" and player.team in (0, 1):
         side = [(-38, -38), (-38, 38), (-42, 0), (-28, -40)] if player.team == 0 \
             else [(38, -38), (38, 38), (42, 0), (28, 40)]
@@ -590,36 +807,7 @@ async def handle_shoot(player, msg):
     else:
         player.last_shot = now
         player.last_weapon = msg.get("weapon")
-    damage = round(damage, 1)
-    target.hp -= damage
-    await broadcast(room, {"type": "hit", "targetId": target.id,
-                           "shooterId": player.id, "damage": damage,
-                           "zone": zone, "rewindMs": round(rewind_ms),
-                           "hp": max(target.hp, 0)})
-    if target.hp <= 0:
-        target.hp = 0
-        target.alive = False
-        target.deaths += 1
-        player.kills += 1
-        if room.mode != "ffa" and player.team in (0, 1):
-            room.team_scores[player.team] += 1
-        scores = {p.id: {"kills": p.kills, "deaths": p.deaths, "team": p.team}
-                  for p in room.players.values()}
-        await broadcast(room, {"type": "death", "targetId": target.id,
-                               "killerId": player.id, "scores": scores,
-                               "room": room.info()})
-        team_won = (room.mode != "ffa" and player.team in (0, 1)
-                    and room.team_scores[player.team] >= TEAM_TARGET_SCORE)
-        ffa_won = room.mode == "ffa" and player.kills >= TEAM_TARGET_SCORE
-        if (team_won or ffa_won) and not room.finished:
-            room.finished = True
-            room.rematch_votes.clear()
-            await broadcast(room, {"type": "match_over", "winnerId": player.id,
-                                   "winnerTeam": player.team if team_won else None,
-                                   "room": room.info(), "scores": scores})
-        else:
-            asyncio.create_task(respawn(target, room))
-
+    await apply_damage(room, target, player, damage, zone, rewind_ms)
 
 async def respawn(player, room):
     await asyncio.sleep(3)
@@ -690,6 +878,9 @@ async def handler(ws):
                 player.room = room
                 room.players[player.id] = player
                 assign_team(room, player)
+                if room.mode in BR_MODES and room.started and not room.finished:
+                    player.alive = False  # late joiner spectates this BR
+                    player.hp = 0
                 if room.host_id is None:
                     room.host_id = player.id
                 place_at_spawn(player, room)
@@ -709,9 +900,9 @@ async def handler(ws):
 
             elif kind == "state":
                 try:
-                    player.x = max(-60.0, min(60.0, float(msg.get("x", player.x))))
-                    player.y = max(0.0, min(20.0, float(msg.get("y", player.y))))
-                    player.z = max(-60.0, min(60.0, float(msg.get("z", player.z))))
+                    player.x = max(-78.0, min(78.0, float(msg.get("x", player.x))))
+                    player.y = max(0.0, min(130.0, float(msg.get("y", player.y))))
+                    player.z = max(-78.0, min(78.0, float(msg.get("z", player.z))))
                     player.ry = float(msg.get("ry", player.ry))
                     player.act = max(0, min(31, int(msg.get("act", 0))))
                 except (TypeError, ValueError):
@@ -733,7 +924,7 @@ async def handler(ws):
                 room = player.room
                 if not room.finished:
                     await send(player, {"type": "error",
-                                        "message": "Rematch opens after the match ends (first to 10)."})
+                                        "message": "Rematch opens after the match ends."})
                 else:
                     room.rematch_votes.add(player.id)
                     if not await maybe_rematch(room):
@@ -742,7 +933,7 @@ async def handler(ws):
             elif kind == "chat":
                 text = str(msg.get("text", ""))[:200].strip()
                 channel = msg.get("channel")
-                if text and channel == "team" and player.room.mode != "ffa":
+                if text and channel == "team" and player.team is not None:
                     payload = {"type": "chat", "from": player.name, "text": text,
                                "channel": "team", "team": player.team}
                     for mate in list(player.room.players.values()):
@@ -752,6 +943,39 @@ async def handler(ws):
                     await broadcast(player.room,
                                     {"type": "chat", "from": player.name,
                                      "text": text, "channel": "all"})
+
+            elif kind == "radio":
+                # Phase 8 quick-chat radio: preset ids only, rate-limited,
+                # team-routed when the sender has a team, else room-wide.
+                radio_id = str(msg.get("radio", ""))
+                now_r = time.monotonic()
+                if radio_id in RADIO_MESSAGES and now_r - player.radio_at >= 1.2:
+                    player.radio_at = now_r
+                    payload = {"type": "radio", "from": player.name,
+                               "fromId": player.id, "radio": radio_id,
+                               "text": RADIO_MESSAGES[radio_id],
+                               "team": player.team,
+                               "x": player.x, "z": player.z}
+                    if player.team is not None:
+                        for mate in list(player.room.players.values()):
+                            if mate.team == player.team:
+                                await send(mate, payload)
+                    else:
+                        await broadcast(player.room, payload)
+
+            elif kind == "heal":
+                # Phase 8 online BR medkit: loot is client-side, so the
+                # server caps healing (amount + 15s cooldown + max HP).
+                room_h = player.room
+                now_h = time.monotonic()
+                amount = {"medkit": 50, "bandage": 20}.get(str(msg.get("kind", "")), 0)
+                if (room_h.mode in BR_MODES and player.alive and amount
+                        and now_h - player.heal_at >= 15 and player.hp < 100):
+                    player.heal_at = now_h
+                    player.hp = min(100, player.hp + amount)
+                    await broadcast(room_h, {"type": "heal",
+                                             "playerId": player.id,
+                                             "hp": player.hp, "amount": amount})
 
             elif kind == "ping":
                 await send(player, {"type": "pong", "t": msg.get("t"),
@@ -767,9 +991,13 @@ async def handler(ws):
                 room.host_id = next(iter(room.players), None)
             if room.players:
                 await broadcast(room, {"type": "player_left", "playerId": player.id, "name": player.name})
+                if room.mode in BR_MODES and room.started and not room.finished:
+                    await check_br_win(room)
                 if room.finished and not await maybe_rematch(room):
                     await rematch_status(room)
             else:
+                if room.zone_task and not room.zone_task.done():
+                    room.zone_task.cancel()
                 rooms.pop(room.code, None)
 
 

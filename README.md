@@ -382,3 +382,44 @@ codes, dedupe, clan XP/levels; Gun Game ladder/finish/leader;
 killcam ring-buffer trim + interpolation and spectator cycling;
 aim-trainer scoring/grades. Multiplayer regression covers leaderboard
 clan tag/name/colour/level sanitize+clamp on the v2.6.0 server.
+
+
+## Phase 8 (v2.7.0) — Online BR Lite, Radio Quick-Chat, Motorbike, Achievements
+
+- **Online BR lite** (ONLINE tab room types **BR SOLO** / **BR DUO**, up to
+  8 real players): parachute spawns at district points (duo partners drop
+  together), big 5-district map, **server-timed shrinking zone**
+  (92 → 64 → 44 → 28 → 16 → 8, centre drift, zone damage server-side,
+  parachuting players exempt above 25m), server-owned HP/death/placement,
+  no respawns, last player (solo) / last team (duo, friendly fire off)
+  wins, dead players spectate living fighters (killcam + Q/E cycle),
+  late joiners spectate until rematch. **Honest limits:** loot is
+  client-side fair-ish (weapons/ammo/attachments local; shield/grenade/
+  armour pickups convert to medkits so nothing is a fake online effect;
+  medkit/bandage heals are server-capped + cooldown). Vehicles stay
+  single-player. Server LOS uses the base obstacle set, so district
+  structures are client-raycast cover.
+- **Radio quick-chat** (preset messages, no mic): keys **6** Enemy
+  spotted, **7** Need help, **8** Let's go, **9** Revive me, **0** Loot
+  here, **-** Get to zone, **V** / 📻 touch button opens the menu.
+  Online: server whitelist + 1.2s rate limit, team-routed in team rooms.
+  Squad modes: nearest ally bot replies in context and regroups/sprints
+  to you on enemy/help/revive/go.
+- **VOID BIKE motorbike** (BR/TDM/Survival): original procedural
+  2-wheeler, faster than the buggy (34 vs 24 m/s), leans into steering,
+  150 HP vs buggy 350, less damage absorption. **Buggy passenger seat:**
+  nearest living ally boards when you drive, rides shotgun shooting at
+  enemies, exits with you (or when the buggy explodes).
+- **Achievements**: 20 achievements on the PLAY screen with progress
+  bars, coin rewards paid once, unlock toast + result-screen summary.
+  Cumulative stats from match results; existing profile totals (kills/
+  wins/RP/operators/pass/clan) count retroactively. Device-local.
+
+Tests: `node tests/test_shooting.js` covers radio, achievements
+(retroactive/once-only/corrupt repair), online-BR winner/RP helpers,
+bike specs/lean/physics. `tests/test_multiplayer.py` covers BR solo
+(parachute spawns, zone broadcast, radio whitelist/rate limit,
+server-capped heal + cooldown, placement/no-respawn, last-alive
+match_over), BR duo pairs/friendly-fire/team radio, late-joiner
+spectator, plus an in-process shortened-zone loop test proving shrink +
+zone damage + last-alive win.

@@ -1,4 +1,4 @@
-VOID STRIKES X v2.6.0 - ONE ZIP, ONE COMMAND
+VOID STRIKES X v2.7.0 - ONE ZIP, ONE COMMAND
 =============================================
 NO MERCY. NO LIMITS. ONLY SURVIVAL.
 
@@ -114,3 +114,18 @@ PHASE 7 (v2.6.0) - CLAN/FRIENDS + SPECTATOR/KILLCAM + GUN GAME:
   on-screen buttons cycle fighters until the match ends.
 - AIM TRAINER: Training Ground now scores damage/headshots/range/
   streaks and grades you S to E. Chase the S!
+
+
+PHASE 8 (v2.7.0) - ONLINE BR + RADIO + BIKE + ACHIEVEMENTS:
+- ONLINE tab -> ROOM TYPE -> BR SOLO or BR DUO (up to 8 real players):
+  parachute drop on the big map, shrinking zone timed by the server,
+  no respawns, last player/team wins. Die and you SPECTATE (Q/E cycle).
+  Loot online is client-side; medkits heal through the server cap.
+- RADIO quick-chat: keys 6 Enemy spotted / 7 Need help / 8 Let's go /
+  9 Revive me / 0 Loot / - Zone, or V / the RADIO touch button.
+  Online it broadcasts to your team; squad bots reply and regroup.
+- VOID BIKE: fast motorbike that leans (fragile, 150 HP) - find it near
+  the buggy spawns. Your teammate now rides the buggy PASSENGER seat
+  and shoots while you drive.
+- ACHIEVEMENTS on the PLAY screen: 20 to unlock, coins + toast each.
+  Your old stats count too.

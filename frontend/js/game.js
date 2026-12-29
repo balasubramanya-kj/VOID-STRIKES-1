@@ -226,10 +226,11 @@
     BR_EXTRA_OBSTACLES.push([t[0], t[1], 0.9, 0.9, 4.6, 'tree']);
   });
   var OBSTACLES = BASE_OBSTACLES;
-  function setArenaForMode(mode) {
-    ARENA = mode === 'br' ? BR_ARENA : BASE_ARENA;
-    OBSTACLES = mode === 'br' ? BASE_OBSTACLES.concat(BR_EXTRA_OBSTACLES)
-                              : BASE_OBSTACLES;
+  function setArenaForMode(mode, mpMode) {
+    var big = mode === 'br' || isOnlineBrMode(mpMode);
+    ARENA = big ? BR_ARENA : BASE_ARENA;
+    OBSTACLES = big ? BASE_OBSTACLES.concat(BR_EXTRA_OBSTACLES)
+                    : BASE_OBSTACLES;
     return ARENA;
   }
   /* River strip (SE). Wading slows you; the bridge deck does not. */
@@ -332,7 +333,7 @@
     var kills = Math.max(0, Math.floor(result.kills || 0));
     var entry = rankTier(currentRp).entry;
     var points;
-    if (result.mode === 'br') {
+    if (result.mode === 'br' || result.onlineMode === 'br' || result.onlineMode === 'brduo') {
       var place = Math.max(1, Math.min(8, Math.floor(result.placement || (result.won ? 1 : 8))));
       points = BR_PLACEMENT_POINTS[place - 1] +
         Math.min(48, kills * 6) + (result.won ? 15 : 0);
@@ -421,7 +422,7 @@
       revives: Math.max(0, Math.floor(result.revives || 0)),
       lootPickups: Math.max(0, Math.floor(result.lootPickups || 0)),
       vehicleDistance: Math.max(0, Math.floor(result.vehicleDistance || 0)),
-      brTop3: (result.mode === 'br' && result.placement && result.placement <= 3) ? 1 : 0
+      brTop3: ((result.mode === 'br' || result.onlineMode === 'br' || result.onlineMode === 'brduo') && result.placement && result.placement <= 3) ? 1 : 0
     };
     ['daily', 'weekly'].forEach(function (scope) {
       MISSION_DEFS[scope].forEach(function (def) {
@@ -807,6 +808,178 @@
   window.VSTraining = { hitScore: trainingHitScore,
     killScore: trainingKillScore, grade: trainingGrade };
 
+  /* ---- Phase 8 radio quick-chat (pure, unit-tested) ----
+     Preset messages only (no voice mic): keys 6-9 + touch RADIO menu.
+     Online they are team-broadcast by the server; in squad modes an
+     ally bot answers in context and reacts (regroup / rescue push). */
+  var RADIO_MESSAGES = [
+    { id: 'enemy',  icon: '⚠', text: 'Enemy spotted!', key: '6',
+      reply: 'Copy — on your position!' },
+    { id: 'help',   icon: '🆘', text: 'Need help!', key: '7',
+      reply: 'Hang on — coming to you!' },
+    { id: 'go',     icon: '➡', text: "Let's go!", key: '8',
+      reply: 'Moving with you!' },
+    { id: 'revive', icon: '✚', text: 'Revive me!', key: '9',
+      reply: 'Stay down — I am coming!' },
+    { id: 'loot',   icon: '🎒', text: 'Loot here!', key: '0',
+      reply: 'Nice find — marking it!' },
+    { id: 'zone',   icon: '🌀', text: 'Get to zone!', key: '-',
+      reply: 'Copy — rotating to zone!' }
+  ];
+  function radioMessage(id) {
+    var found = null;
+    RADIO_MESSAGES.forEach(function (m) { if (m.id === id) found = m; });
+    return found;
+  }
+  function radioReply(id, allyName) {
+    var m = radioMessage(id);
+    if (!m || !allyName) return null;
+    return { from: allyName, text: m.reply, radio: id };
+  }
+  window.VSRadio = { MESSAGES: RADIO_MESSAGES, message: radioMessage,
+    reply: radioReply };
+
+  /* ---- Phase 8 achievements (pure, unit-tested) ----
+     20 achievements, device-local profile. Cumulative stats feed from
+     match results; profile totals (kills/wins/RP/unlocks/pass/clan)
+     count retroactively. Unlock pays coins once + toast. */
+  var ACHIEVEMENT_DEFS = [
+    { id: 'first_blood', icon: '🩸', name: 'First Blood', stat: 'kills', target: 1, coins: 50, desc: 'Eliminate your first fighter' },
+    { id: 'kills_50', icon: '☠', name: 'Void Reaper', stat: 'kills', target: 50, coins: 250, desc: '50 total eliminations' },
+    { id: 'kills_250', icon: '💀', name: 'Grand Reaper', stat: 'kills', target: 250, coins: 800, desc: '250 total eliminations' },
+    { id: 'win_1', icon: '🏆', name: 'Champion', stat: 'wins', target: 1, coins: 100, desc: 'Win your first match' },
+    { id: 'win_10', icon: '👑', name: 'Void Royalty', stat: 'wins', target: 10, coins: 500, desc: 'Win 10 matches' },
+    { id: 'matches_25', icon: '🎮', name: 'Regular', stat: 'matches', target: 25, coins: 200, desc: 'Play 25 matches' },
+    { id: 'br_win', icon: '🪂', name: 'Last One Standing', stat: 'brWins', target: 1, coins: 300, desc: 'Win a Battle Royale' },
+    { id: 'br_top3_5', icon: '🥉', name: 'Podium Regular', stat: 'brTop3', target: 5, coins: 300, desc: 'Finish BR top 3 five times' },
+    { id: 'online_br_win', icon: '🌐', name: 'Online Legend', stat: 'onlineBrWins', target: 1, coins: 500, desc: 'Win an Online BR match' },
+    { id: 'head_25', icon: '🎯', name: 'Headhunter', stat: 'headshots', target: 25, coins: 300, desc: '25 headshot kills' },
+    { id: 'revive_10', icon: '✚', name: 'Lifeline', stat: 'revives', target: 10, coins: 300, desc: 'Revive 10 teammates' },
+    { id: 'loot_50', icon: '🎒', name: 'Loot Goblin', stat: 'lootPickups', target: 50, coins: 250, desc: 'Pick up 50 loot items' },
+    { id: 'drive_5k', icon: '🏍', name: 'Road Warrior', stat: 'vehicleDistance', target: 5000, coins: 350, desc: 'Drive 5000m (buggy + bike)' },
+    { id: 'damage_5k', icon: '💥', name: 'Damage Dealer', stat: 'damageDealt', target: 5000, coins: 350, desc: 'Deal 5000 total damage' },
+    { id: 'gungame_win', icon: '🔫', name: 'Gun Master', stat: 'gunGameWins', target: 1, coins: 300, desc: 'Win Gun Game' },
+    { id: 'trainer_s', icon: '🎯', name: 'Void Aim', stat: 'trainerBest', target: 2600, coins: 400, desc: 'Score 2600+ in Aim Trainer' },
+    { id: 'rp_gold', icon: '🥇', name: 'Golden', stat: 'rp', target: 1200, coins: 400, desc: 'Reach Gold rank (1200 RP)' },
+    { id: 'operators_5', icon: '🥷', name: 'Squad Builder', stat: 'operators', target: 5, coins: 300, desc: 'Unlock 5 operators' },
+    { id: 'pass_10', icon: '🎟', name: 'Pass Climber', stat: 'passTier', target: 10, coins: 300, desc: 'Reach Battle Pass tier 10' },
+    { id: 'clan_5', icon: '🛡', name: 'Clan Pride', stat: 'clanLevel', target: 5, coins: 300, desc: 'Reach Clan level 5' }
+  ];
+  function ensureAchievements(profile) {
+    profile = profile || {};
+    if (!profile.achievements || typeof profile.achievements !== 'object' ||
+        Array.isArray(profile.achievements)) profile.achievements = {};
+    if (!profile.achStats || typeof profile.achStats !== 'object')
+      profile.achStats = {};
+    var valid = {};
+    ACHIEVEMENT_DEFS.forEach(function (d) { valid[d.id] = 1; });
+    Object.keys(profile.achievements).forEach(function (id) {
+      if (!valid[id]) delete profile.achievements[id];
+    });
+    ['headshots','revives','lootPickups','vehicleDistance','damageDealt',
+     'brWins','brTop3','onlineBrWins','gunGameWins','trainerBest']
+      .forEach(function (k) {
+        var v = Math.floor(profile.achStats[k] || 0);
+        profile.achStats[k] = isFinite(v) && v > 0 ? v : 0;
+      });
+    return profile.achievements;
+  }
+  function achievementStats(profile) {
+    ensureAchievements(profile);
+    var st = profile.achStats;
+    return {
+      kills: Math.max(0, Math.floor(profile.kills || 0)),
+      wins: Math.max(0, Math.floor(profile.wins || 0)),
+      matches: Math.max(0, Math.floor(profile.matches || 0)),
+      rp: Math.max(0, Math.floor(profile.rp || 0)),
+      operators: Array.isArray(profile.unlocked) ? profile.unlocked.length : 1,
+      passTier: profile.pass ? Math.min(20, Math.floor((profile.pass.xp || 0) / 100)) : 0,
+      clanLevel: profile.clan && window.VSClan
+        ? window.VSClan.levelFor(profile.clan.xp || 0).level : 1,
+      headshots: st.headshots, revives: st.revives,
+      lootPickups: st.lootPickups, vehicleDistance: st.vehicleDistance,
+      damageDealt: st.damageDealt, brWins: st.brWins, brTop3: st.brTop3,
+      onlineBrWins: st.onlineBrWins, gunGameWins: st.gunGameWins,
+      trainerBest: st.trainerBest
+    };
+  }
+  /* Feed one match result; returns newly unlocked defs (coins paid). */
+  function applyAchievementResult(profile, result) {
+    ensureAchievements(profile);
+    result = result || {};
+    var st = profile.achStats;
+    st.headshots += Math.max(0, Math.floor(result.headshots || 0));
+    st.revives += Math.max(0, Math.floor(result.revives || 0));
+    st.lootPickups += Math.max(0, Math.floor(result.lootPickups || 0));
+    st.vehicleDistance += Math.max(0, Math.floor(result.vehicleDistance || 0));
+    st.damageDealt += Math.max(0, Math.floor(result.damageDealt || 0));
+    var isBr = result.mode === 'br' || result.onlineMode === 'br' ||
+               result.onlineMode === 'brduo';
+    if (isBr && result.won) st.brWins++;
+    if (isBr && result.placement && result.placement <= 3) st.brTop3++;
+    if ((result.onlineMode === 'br' || result.onlineMode === 'brduo') && result.won)
+      st.onlineBrWins++;
+    if (result.mode === 'gungame' && result.won) st.gunGameWins++;
+    if (result.mode === 'training')
+      st.trainerBest = Math.max(st.trainerBest, Math.floor(result.score || 0));
+    var stats = achievementStats(profile), unlockedNow = [];
+    ACHIEVEMENT_DEFS.forEach(function (d) {
+      if (!profile.achievements[d.id] && (stats[d.stat] || 0) >= d.target) {
+        profile.achievements[d.id] = Date.now();
+        profile.coins = Math.max(0, Math.floor(profile.coins || 0)) + d.coins;
+        unlockedNow.push(d);
+      }
+    });
+    return unlockedNow;
+  }
+  function achievementProgress(profile) {
+    var stats = achievementStats(profile);
+    return ACHIEVEMENT_DEFS.map(function (d) {
+      var value = Math.min(d.target, stats[d.stat] || 0);
+      return { def: d, value: value, target: d.target,
+               unlocked: !!profile.achievements[d.id],
+               pct: Math.round(value / d.target * 100) };
+    });
+  }
+  window.VSAchievements = { DEFS: ACHIEVEMENT_DEFS,
+    ensure: ensureAchievements, stats: achievementStats,
+    applyResult: applyAchievementResult, progress: achievementProgress };
+
+  /* ---- Phase 8 online BR lite + vehicles (pure, unit-tested) ---- */
+  function isOnlineBrMode(mpMode) { return mpMode === 'br' || mpMode === 'brduo'; }
+  function onlineBrAliveCount(players) {
+    return (players || []).filter(function (p) { return p && p.alive; }).length;
+  }
+  function onlineBrWinner(players, mpMode) {
+    var alive = (players || []).filter(function (p) { return p && p.alive; });
+    if (mpMode === 'brduo') {
+      var teams = {};
+      alive.forEach(function (p) { if (p.team != null) teams[p.team] = 1; });
+      var keys = Object.keys(teams);
+      return keys.length <= 1
+        ? { winnerTeam: keys.length ? Number(keys[0]) : null,
+            winnerId: alive.length ? alive[0].id : null } : null;
+    }
+    return alive.length <= 1
+      ? { winnerTeam: null, winnerId: alive.length ? alive[0].id : null } : null;
+  }
+  var VEHICLE_SPECS = {
+    buggy: { name: 'VOID BUGGY', icon: '🚙', hp: 350, maxSpeed: 24,
+             reverse: 8.5, accel: 13.5, brake: 21, turn: 1.5,
+             radius: 1.45, seats: 2, lean: 0.06 },
+    bike:  { name: 'VOID BIKE', icon: '🏍', hp: 150, maxSpeed: 34,
+             reverse: 7, accel: 19, brake: 26, turn: 1.85,
+             radius: 0.8, seats: 1, lean: 0.42 }
+  };
+  function vehicleSpec(kind) { return VEHICLE_SPECS[kind] || VEHICLE_SPECS.buggy; }
+  function vehicleLean(kind, speed, steer) {
+    var spec = vehicleSpec(kind);
+    return (-Math.max(-1, Math.min(1, steer || 0)) *
+      Math.min(1, Math.abs(speed || 0) / spec.maxSpeed) * spec.lean) || 0;
+  }
+  window.VSOnlineBr = { isOnlineBr: isOnlineBrMode,
+    aliveCount: onlineBrAliveCount, winner: onlineBrWinner };
+
   /* ---- Phase 5 day/night + weather (pure, unit-tested) ---- */
   function weatherForRoll(r) {
     var x = clamp01(r == null ? Math.random() : r);
@@ -921,19 +1094,20 @@
   /* Arcade buggy physics step. Forward = (sin yaw, cos yaw), same
      convention as the player. steer +1 = right (yaw decreases). */
   function vehicleStep(st, input, dt) {
+    var spec = vehicleSpec(st.kind || input.kind);
     var throttle = Math.max(-1, Math.min(1, input.throttle || 0));
     var steer = Math.max(-1, Math.min(1, input.steer || 0));
     var speed = st.speed || 0, yaw = st.yaw || 0;
-    if (throttle > 0) speed += 13.5 * throttle * dt;
-    else if (throttle < 0) speed += (speed > 0.5 ? -21 : -8.5) * (-throttle) * dt;
+    if (throttle > 0) speed += spec.accel * throttle * dt;
+    else if (throttle < 0) speed += (speed > 0.5 ? -spec.brake : -spec.reverse) * (-throttle) * dt;
     speed *= Math.exp(-(input.handbrake ? 1.9 : 0.24) * dt);
     if (input.handbrake && Math.abs(speed) < 0.35) speed = 0;
-    speed = Math.max(-8.5, Math.min(24, speed));
+    speed = Math.max(-spec.reverse, Math.min(spec.maxSpeed, speed));
     var grip = Math.max(-1, Math.min(1, speed / 9));
-    yaw -= steer * grip * 1.5 * (input.handbrake ? 1.35 : 1) * dt;
+    yaw -= steer * grip * spec.turn * (input.handbrake ? 1.35 : 1) * dt;
     return { x: st.x + Math.sin(yaw) * speed * dt,
              z: st.z + Math.cos(yaw) * speed * dt,
-             yaw: yaw, speed: speed, steer: steer };
+             yaw: yaw, speed: speed, steer: steer, kind: st.kind || input.kind };
   }
   function runOverDamage(speed) {
     var v = Math.abs(speed || 0);
@@ -1025,6 +1199,8 @@
   var joyVec = { x: 0, y: 0 };
   var touchLook = null;
   var callbacks = {};
+  function isOnlineBr() { return !!(S && S.mode === 'multiplayer' && isOnlineBrMode(S.mpMode)); }
+  function isBrMap() { return !!(S && (S.mode === 'br' || isOnlineBr())); }
 
   /* ---------------- character models (v1.1 rigs) ----------------
      Models + animation live in characters.js (original procedural
@@ -1285,7 +1461,7 @@
       });
       scene.add(rockI);
     }
-    if (mode === 'br') {
+    if (mode === 'br' || isOnlineBrMode(S.mpMode)) {
       /* ring roads + river + bridge deck + district signs (flat, cheap) */
       var roadMat = new THREE.MeshLambertMaterial({ color: 0x1b1b20 });
       var roadList = [[0, -52, 118, 7], [0, 52, 118, 7], [-52, 0, 7, 118], [52, 0, 7, 118],
@@ -1330,7 +1506,7 @@
       });
     }
     /* street lamps: 2 InstancedMeshes (was 16 draw calls), no point lights */
-    var lampSpots = mode === 'br' ? [[-16,-26],[16,-26],[-16,22],[16,22],[-52,-44],[52,-44],[-52,40],[52,40],[0,-58],[0,58],[-58,0],[58,0]] : [[-16, -26], [16, -26], [-16, 22], [16, 22], [-34, -14], [34, 12], [0, -40], [0, 40]];
+    var lampSpots = (mode === 'br' || isOnlineBrMode(S.mpMode)) ? [[-16,-26],[16,-26],[-16,22],[16,22],[-52,-44],[52,-44],[-52,40],[52,40],[0,-58],[0,58],[-58,0],[58,0]] : [[-16, -26], [16, -26], [-16, 22], [16, 22], [-34, -14], [34, 12], [0, -40], [0, 40]];
     var poleInst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.12, 5.4, 6),
       new THREE.MeshLambertMaterial({ color: 0x1c1c22 }), lampSpots.length);
     var headInst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.34, 10, 8),
@@ -1735,6 +1911,15 @@
         (lead ? lead.name + ' (' + (lead.level + 1) + '/5)' : '—');
     }
     if (m === 'multiplayer') {
+      if (isOnlineBr()) {
+        var aliveN = (S.player.alive ? 1 : 0) + Object.keys(S.remotes)
+          .filter(function (id) { return S.remotes[id].alive; }).length;
+        return (S.mpMode === 'brduo' ? 'ONLINE BR DUO' : 'ONLINE BR') +
+          ' · Alive ' + aliveN + ' · Zone P' + (S.zone.phase || 1) + ' ' +
+          Math.round(S.zone.radius) + 'm' +
+          (S.zone.timer != null ? ' · ' + Math.ceil(S.zone.timer) + 's' : '') +
+          ' · loot is client-side';
+      }
       if (S.mpMode && S.mpMode !== 'ffa') {
         var mine = S.myTeam === 1 ? 1 : 0;
         return (S.mpMode === 'duo' ? 'DUO 2v2' : 'SQUAD 4v4') + ' · Your team ' +
@@ -1757,7 +1942,12 @@
   }
   function updateSquadHud() {
     var el = $('squadHud'); if (!el) return;
-    var mates = S.mode === 'br' ? S.bots.filter(function (b) { return b.team === 'ally'; }) : [];
+    var mates = S.mode === 'br' ? S.bots.filter(function (b) { return b.team === 'ally'; }) :
+      (isOnlineBr() && S.mpMode === 'brduo') ? Object.keys(S.remotes)
+        .map(function (id) { return S.remotes[id]; })
+        .filter(function (r) { return r.team != null && r.team === S.myTeam; })
+        .map(function (r) { return { name: r.name, alive: r.alive, downed: false,
+          hp: r.hp, maxHp: 100, bleedT: 0, dropping: r.mesh.position.y > 25 }; }) : [];
     el.classList.toggle('hidden', !mates.length);
     if (!mates.length) { el.innerHTML = ''; return; }
     el.innerHTML = mates.map(function (b) {
@@ -1780,7 +1970,7 @@
     $('healthText').textContent = Math.max(0, Math.ceil(p.hp)) +
       (shieldTotal() > 0 ? ' 🛡' + Math.ceil(shieldTotal()) : '');
     $('ammoText').innerHTML = S.ammo[S.weapon] + ' <span>/ ' +
-      (S.mode === 'br' ? S.reserve[S.weapon] : '∞') + '</span>';
+      (isBrMap() ? S.reserve[S.weapon] : '∞') + '</span>';
     var attNow = S.attachments[S.weapon];
     $('weaponName').textContent = w.name +
       ((attNow.scope ? ' 🔭' : '') + (attNow.grip ? ' ✊' : '') +
@@ -1809,7 +1999,7 @@
     var c = $('minimap'), x = c.getContext('2d'), W = c.width;
     var toMap = function (v) { return (v + ARENA) / (ARENA * 2) * W; };
     x.fillStyle = 'rgba(8,8,10,.9)'; x.fillRect(0, 0, W, W);
-    if (S.mode === 'br') { // river strip
+    if (isBrMap()) { // river strip
       x.fillStyle = 'rgba(40,110,160,.75)';
       x.fillRect(toMap(RIVER.x0), toMap(RIVER.z0),
                  (RIVER.x1 - RIVER.x0) / (ARENA * 2) * W, (RIVER.z1 - RIVER.z0) / (ARENA * 2) * W);
@@ -1820,7 +2010,7 @@
       x.fillRect(toMap(o[0] - o[2] / 2), toMap(o[1] - o[3] / 2),
                  o[2] / (ARENA * 2) * W, o[3] / (ARENA * 2) * W);
     });
-    if (S.mode === 'br') {
+    if (isBrMap()) {
       x.fillStyle = 'rgba(255,210,63,.9)'; x.font = '900 7px Arial'; x.textAlign = 'center';
       BR_DISTRICTS.forEach(function (d) {
         x.fillText(d.name, toMap(d.x), toMap(d.z) - 4);
@@ -1837,7 +2027,7 @@
     });
     Object.keys(S.remotes).forEach(function (id) {
       var r = S.remotes[id]; if (!r.alive) return;
-      x.fillStyle = (S.mpMode && S.mpMode !== 'ffa')
+      x.fillStyle = (S.mpMode && S.mpMode !== 'ffa' && S.mpMode !== 'br')
         ? (r.team === S.myTeam ? '#5ee07a' : '#ff2a1f') : '#ffd23f';
       x.beginPath();
       x.arc(toMap(r.mesh.position.x), toMap(r.mesh.position.z), 3.5, 0, 6.29); x.fill();
@@ -1847,7 +2037,7 @@
       x.fillStyle = S.driving === v ? '#5ee07a' : '#ffd23f';
       x.fillRect(toMap(v.mesh.position.x) - 3.5, toMap(v.mesh.position.z) - 3.5, 7, 7);
       x.fillStyle = '#111'; x.font = '900 7px Arial'; x.textAlign = 'center';
-      x.fillText('🚙', toMap(v.mesh.position.x), toMap(v.mesh.position.z) + 2.5);
+      x.fillText(v.kind === 'bike' ? '🏍' : '🚙', toMap(v.mesh.position.x), toMap(v.mesh.position.z) + 2.5);
     });
     if (S.airdrop && !S.airdrop.taken) {
       x.fillStyle = '#b46bff'; x.beginPath();
@@ -1897,9 +2087,9 @@
       var chEl2 = $('castHud'); if (chEl2) chEl2.classList.add('hidden');
       banner('⚠ HEAL INTERRUPTED', 1100);
     }
-    if (S.driving && S.driving.alive) { // buggy bodywork eats most of it
+    if (S.driving && S.driving.alive) { // bodywork eats damage (bike less)
       damageVehicle(S.driving, amount * 1.5, false);
-      amount *= 0.35;
+      amount *= S.driving.kind === 'bike' ? 0.65 : 0.35;
       if (!S.driving) { updateHUD(); return; } // exploded under you
     }
     amount *= (1 - (S.character.armor || 0));
@@ -1965,7 +2155,7 @@
     recordKill(killerName || S.playerName);
     feedKill(killerName || S.playerName, bot.name,
       { headshot: !!headshot, weapon: weapon || (byPlayer ? S.weapon : bot.weapon),
-        vehicle: String(killerName || '').indexOf('🚙') === 0 });
+        vehicle: /^[🚙🏍]/.test(String(killerName || '')) });
     if (S.mode === 'tdm') {
       if (bot.team === 'enemy') S.teamScore++; else S.enemyScore++;
       bot.respawnTimer = 3;
@@ -2062,7 +2252,7 @@
 
   /* ---- Phase 7 spectator + killcam lite (BR) ---- */
   function recordKillcamSample() {
-    if (!S || S.mode !== 'br' || S.ended) return;
+    if (!S || (S.mode !== 'br' && !isOnlineBr()) || S.ended) return;
     var now = performance.now();
     if (S._kcLast && now - S._kcLast < 80) return;
     S._kcLast = now;
@@ -2070,6 +2260,12 @@
     S.bots.forEach(function (b) {
       bots[b.name] = { x: b.mesh.position.x, y: b.mesh.position.y,
         z: b.mesh.position.z, yaw: b.yaw, alive: b.alive, team: b.team };
+    });
+    Object.keys(S.remotes || {}).forEach(function (id) {
+      var r = S.remotes[id];
+      bots[r.name] = { x: r.mesh.position.x, y: r.mesh.position.y,
+        z: r.mesh.position.z, yaw: r.mesh.rotation.y, alive: r.alive,
+        team: r.team != null && r.team === S.myTeam ? 'ally' : 'enemy' };
     });
     S.killcamBuffer = pushKillcamSample(S.killcamBuffer || [],
       { t: now, player: { x: pos.x, y: pos.y, z: pos.z, yaw: S.yaw }, bots: bots }, 4000);
@@ -2095,6 +2291,17 @@
   }
   function cycleSpectator(dir) {
     if (!S || !S.spectating) return;
+    if (isOnlineBr()) {
+      var list = remoteSpectateList();
+      if (!list.length) { S.spectateName = null; spectateHud(); return; }
+      var idx = -1;
+      list.forEach(function (r, i) { if (r.id === S.spectateRemoteId) idx = i; });
+      var next = list[(idx + (dir || 1) + list.length) % list.length];
+      S.spectateName = next.name; S.spectateRemoteId = next.id;
+      banner('👁 SPECTATING ' + next.name + (next.team === 'ally' ? ' (TEAMMATE)' : ''), 1300);
+      spectateHud(); updateHUD(true);
+      return;
+    }
     setSpectateTarget(nextSpectator(S.bots, S.spectateName, dir || 1));
   }
   function startKillcam(killerName) {
@@ -2126,8 +2333,33 @@
       banner('👁 ELIMINATED — SPECTATING. Q/E cycle fighters', 2600);
     spectateHud(); updateHUD(true);
   }
+  function remoteSpectateList() {
+    return Object.keys(S.remotes || {}).map(function (id) {
+      var r = S.remotes[id];
+      return { id: id, name: r.name, alive: r.alive, mesh: r.mesh,
+               yaw: r.mesh.rotation.y,
+               team: r.team != null && r.team === S.myTeam ? 'ally' : 'enemy' };
+    }).filter(function (r) { return r.alive; });
+  }
+  function startRemoteSpectate(killerId) {
+    S.spectating = true; firing = false; aiming = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    var list = remoteSpectateList();
+    var mates = list.filter(function (r) { return r.team === 'ally'; });
+    var first = mates[0] || list.filter(function (r) { return r.id === killerId; })[0] || list[0];
+    if (first) { S.spectateName = first.name; S.spectateRemoteId = first.id; }
+    var killer = killerId && S.remotes[killerId];
+    if (!killer || !startKillcam(killer.name))
+      banner('👁 SPECTATING — Q/E cycle fighters · END MATCH anytime', 2800);
+    spectateHud(); updateHUD(true);
+  }
   function finishSpectating() {
     if (!S || S.ended) return;
+    if (isOnlineBr()) {
+      endMatch(false, 'Eliminated' + (S.placement ? ' — placed #' + S.placement : '') +
+        ' (left spectator mode)');
+      return;
+    }
     var ownAlive = S.bots.some(function (b) { return b.alive && b.teamId === 0; });
     endMatch(ownAlive, ownAlive ? 'Your squad won while you spectated'
       : 'Eliminated — you left spectator mode');
@@ -2496,7 +2728,7 @@
     [0,-60],[0,60],[-60,0],[60,12],[-24,58],[24,-58]];
   function spawnLoot() {
     S.loot = [];
-    if (S.mode !== 'br') return;
+    if (!isBrMap()) return;
     var guaranteed = [
       ['weapon',{weapon:'smg'}],['weapon',{weapon:'sniper'}],
       ['weapon',{weapon:'ar'}],['weapon',{weapon:'sniper'}],
@@ -2527,7 +2759,7 @@
     }
   }
   function nearestLoot() {
-    if (!S.loot || S.mode !== 'br') return null;
+    if (!S.loot || !isBrMap()) return null;
     var pos = S.player.mesh.position, best = null, bd = 2.6;
     S.loot.forEach(function (it) {
       if (it.taken) return;
@@ -2544,6 +2776,21 @@
     if (!item || item.taken || !S.player.alive || S.driving || S.drop.active) return;
     var inv = S.inventory, msg = '';
     if (item.kind === 'airdrop') { openAirdrop(item); return; }
+    if (isOnlineBr() && (item.kind === 'shield' || item.kind === 'grenade' ||
+        item.kind === 'helmet' || item.kind === 'vest')) {
+      /* server owns HP/damage online: convert to a medkit so the pickup
+         is real, never a fake shield/armour/grenade effect */
+      if (inv.medkit >= 5) { banner('MEDKITS FULL', 1100); return; }
+      inv.medkit++;
+      item.taken = true;
+      if (S.stats) S.stats.lootPickups++;
+      if (item.mesh) scene.remove(item.mesh);
+      banner('🎒 ' + LOOT_DEFS[item.kind].name + ' → MEDKIT ×' + inv.medkit +
+             ' (online: server owns HP)', 2100);
+      window.VSAudio.pickup(); haptic(15); updateHUD(true);
+      if (S.inventoryOpen) renderInventory();
+      return;
+    }
     if (item.kind === 'weapon') {
       S.reserve[item.weapon] += WEAPONS[item.weapon].mag * 2;
       msg = WEAPONS[item.weapon].name + ' +' + (WEAPONS[item.weapon].mag * 2) + ' ammo';
@@ -2597,12 +2844,15 @@
     if (S.stats) S.stats.lootPickups++;
     scene.remove(drop.mesh);
     S.inventory.medkit = Math.min(5, S.inventory.medkit + 1);
-    S.inventory.shield = Math.min(5, S.inventory.shield + 1);
-    S.grenades = Math.min(5, S.grenades + 1);
+    if (isOnlineBr()) S.inventory.bandage = Math.min(8, S.inventory.bandage + 2);
+    else {
+      S.inventory.shield = Math.min(5, S.inventory.shield + 1);
+      S.grenades = Math.min(5, S.grenades + 1);
+      if (S.gear.vest < 3) S.gear.vest = 3;
+      if (S.gear.helmet < 2) S.gear.helmet = 2;
+    }
     S.reserve.ar += 60; S.reserve.smg += 80; S.reserve.sniper += 10;
     S.reserve.shotgun += 18; S.reserve.dmr += 24;
-    if (S.gear.vest < 3) S.gear.vest = 3;
-    if (S.gear.helmet < 2) S.gear.helmet = 2;
     var att = !S.attachments[S.weapon].extmag ? 'extmag' :
               !S.attachments[S.weapon].scope ? 'scope' : null;
     if (att) {
@@ -2610,8 +2860,10 @@
       S.attachments[S.weapon][att] = true;
       if (att === 'extmag') S.ammo[S.weapon] += (statsFor(S.weapon).mag - before.mag);
     }
-    banner('📦 AIRDROP LOOTED — MEDKIT, SHIELD, LV3 VEST' +
-      (att ? ', ' + LOOT_DEFS[att].name : ''), 2800);
+    banner(isOnlineBr()
+      ? '📦 AIRDROP LOOTED — MEDKIT, BANDAGES, AMMO' + (att ? ', ' + LOOT_DEFS[att].name : '') + ' (client-side loot)'
+      : '📦 AIRDROP LOOTED — MEDKIT, SHIELD, LV3 VEST' +
+        (att ? ', ' + LOOT_DEFS[att].name : ''), 2800);
     window.VSAudio.pickup(); haptic(30);
     updateHUD(true);
   }
@@ -2657,6 +2909,9 @@
       banner('HP FULL', 1000); return;
     }
     if (kind === 'shield' && S.shield >= 50) { banner('SHIELD FULL', 1000); return; }
+    if (kind === 'shield' && S.mode === 'multiplayer') {
+      banner('SHIELD IS SINGLE-PLAYER — SERVER OWNS ONLINE HP', 1600); return;
+    }
     S.inventory[kind]--;
     var dur = kind === 'medkit' ? 3 : kind === 'shield' ? 2 : 1.5;
     S.healCast = { kind: kind, t: 0, dur: dur };
@@ -2681,6 +2936,9 @@
       if (kind === 'shield') {
         S.shield = Math.min(50, S.shield + healAmount('shield'));
         banner('🛡 SHIELD ' + Math.ceil(S.shield), 1300);
+      } else if (isOnlineBr()) {
+        if (callbacks.onHeal) callbacks.onHeal(kind);
+        banner('✚ HEAL SENT — server confirms HP', 1300);
       } else {
         S.player.hp = Math.min(S.player.maxHp, S.player.hp + healAmount(kind));
         banner('✚ +' + healAmount(kind) + ' HP', 1300);
@@ -2718,7 +2976,7 @@
                     att.extmag ? '▤EXTMAG' : ''].filter(Boolean).join(' ') || 'no attachments';
       rows.push('<div class="inv-item' + (S.weapon === id ? ' active' : '') + '">' +
         '<b>🔫 ' + WEAPONS[id].name + '</b><span>mag ' + st.mag +
-        ' · reserve ' + (S.mode === 'br' ? S.reserve[id] : '∞') + '</span>' +
+        ' · reserve ' + (isBrMap() ? S.reserve[id] : '∞') + '</span>' +
         '<span>' + attTxt + '</span>' +
         '<div class="inv-btns"><button data-inv="equip" data-kind="' + id + '">EQUIP</button></div></div>');
     });
@@ -2732,7 +2990,7 @@
     rows.push('<div class="inv-item"><b>💣 FRAG GRENADE</b><span>×' + S.grenades +
       ' · key G</span><div class="inv-btns"><button data-inv="drop" data-kind="grenade">DROP</button></div></div>');
     rows.push('<div class="inv-item"><b>🧰 AMMO (current)</b><span>' +
-      (S.mode === 'br' ? S.reserve[S.weapon] + ' reserve' : '∞') +
+      (isBrMap() ? S.reserve[S.weapon] + ' reserve' : '∞') +
       '</span><div class="inv-btns"><button data-inv="drop" data-kind="ammo">DROP 30</button></div></div>');
     rows.push('<div class="inv-item"><b>⛑ HELMET LV' + S.gear.helmet +
       ' · 🦺 VEST LV' + S.gear.vest + '</b><span>armor -' +
@@ -2740,7 +2998,9 @@
       '% damage taken</span></div>');
     grid.innerHTML = rows.join('');
     var sub = $('invSub');
-    if (sub) sub.textContent = S.mode === 'br'
+    if (sub) sub.textContent = isOnlineBr()
+      ? 'Online BR loot is client-side (weapons/ammo/attachments); medkits heal via server cap. In-match only.'
+      : S.mode === 'br'
       ? 'Loot from the city + airdrops. In-match only — resets next match.'
       : 'Consumables and loot drop in Battle Royale. Vehicles spawn in BR / TDM / Survival.';
   }
@@ -2817,22 +3077,108 @@
     g.add(head); g.add(head.target);
     return { group: g, wheels: wheels, bodyMat: bodyMat, headlight: head };
   }
+  /* Phase 8 motorbike: original procedural 2-wheeler, fast + fragile,
+     leans into steering. Same vehicle object shape as the buggy. */
+  function makeBikeMesh() {
+    var g = new THREE.Group();
+    var bodyMat = new THREE.MeshLambertMaterial({ color: 0x0e4d5c });
+    var dark = new THREE.MeshLambertMaterial({ color: 0x141418 });
+    var steel = new THREE.MeshLambertMaterial({ color: 0x4a4a54 });
+    function box(w, h, d, mat, x, y, z, rx) {
+      var m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z); if (rx) m.rotation.x = rx;
+      m.castShadow = true; g.add(m); return m;
+    }
+    box(0.34, 0.30, 1.55, bodyMat, 0, 0.72, 0.05, -0.06);   // tank/body
+    box(0.40, 0.16, 0.85, dark, 0, 0.92, -0.42);            // seat
+    box(0.30, 0.42, 0.55, steel, 0, 0.48, 0.05);            // engine
+    box(0.08, 0.08, 0.95, steel, 0.22, 0.38, -0.45);        // exhaust
+    box(0.46, 0.30, 0.10, bodyMat, 0, 1.02, 0.82, -0.35);   // front fairing
+    var bars = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.72, 8), steel);
+    bars.rotation.z = Math.PI / 2; bars.position.set(0, 1.12, 0.62); g.add(bars);
+    var fork = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.05, 8), steel);
+    fork.position.set(0, 0.72, 0.88); fork.rotation.x = 0.42; g.add(fork);
+    box(0.10, 0.10, 2.0, new THREE.MeshBasicMaterial({ color: 0x2ee6c8 }), 0, 0.86, 0); // stripe
+    var wheels = [];
+    [[0.95, true], [-0.92, false]].forEach(function (pt) {
+      var pivot = new THREE.Group();
+      pivot.position.set(0, 0.42, pt[0]);
+      var tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.16, 18), dark);
+      tyre.rotation.z = Math.PI / 2; tyre.castShadow = true;
+      var hub = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.19, 10),
+        new THREE.MeshBasicMaterial({ color: 0x2ee6c8 }));
+      hub.rotation.z = Math.PI / 2;
+      pivot.add(tyre); pivot.add(hub); g.add(pivot);
+      wheels.push({ pivot: pivot, tyre: tyre, hub: hub, front: pt[1] });
+    });
+    var lamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffe9b0 }));
+    lamp.position.set(0, 0.98, 0.98); g.add(lamp);
+    var tail = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.10, 0.06),
+      new THREE.MeshBasicMaterial({ color: 0xff2a1f }));
+    tail.position.set(0, 0.92, -0.92); g.add(tail);
+    var head = new THREE.SpotLight(0xffe2b0, 0, 46, 0.48, 0.45, 1.1);
+    head.position.set(0, 1.0, 1.0); head.target.position.set(0, 0.2, 16);
+    g.add(head); g.add(head.target);
+    return { group: g, wheels: wheels, bodyMat: bodyMat, headlight: head };
+  }
   var VEHICLE_SPOTS = [[-15, 2, 0.6], [16, -15, -0.8], [0, 36, 3.1]];
   var BR_VEHICLE_SPOTS = [[-15, 2, 0.6], [16, -15, -0.8], [0, 36, 3.1],
                           [-46, -34, 1.2], [46, 34, -2.2], [-46, 34, 0.4]];
+  var BIKE_SPOTS = [[-8, -8, 1.1], [24, 22, -0.4], [-30, 30, 2.4]];
+  var BR_BIKE_SPOTS = [[-8, -8, 1.1], [24, 22, -0.4], [-30, 30, 2.4],
+                       [-56, -44, 0.8], [56, -44, -1.6], [-56, 44, 2.8], [44, 58, 0.2]];
   function spawnVehicles() {
     S.vehicles = [];
     if (['br', 'tdm', 'survival'].indexOf(S.mode) < 0) return;
-    (S.mode === 'br' ? BR_VEHICLE_SPOTS : VEHICLE_SPOTS).forEach(function (sp) {
-      var built = makeVehicleMesh();
+    function addVehicle(kind, sp) {
+      var built = kind === 'bike' ? makeBikeMesh() : makeVehicleMesh();
+      var spec = vehicleSpec(kind);
       built.group.position.set(sp[0], 0, sp[1]);
       built.group.rotation.y = sp[2];
       scene.add(built.group);
-      S.vehicles.push({ mesh: built.group, wheels: built.wheels,
+      S.vehicles.push({ kind: kind, mesh: built.group, wheels: built.wheels,
         bodyMat: built.bodyMat, headlight: built.headlight,
-        yaw: sp[2], speed: 0, steer: 0, hp: 350, maxHp: 350,
-        alive: true, exploded: false, smokeT: 0 });
+        yaw: sp[2], speed: 0, steer: 0, hp: spec.hp, maxHp: spec.hp,
+        alive: true, exploded: false, smokeT: 0, passenger: null });
+    }
+    (S.mode === 'br' ? BR_VEHICLE_SPOTS : VEHICLE_SPOTS)
+      .forEach(function (sp) { addVehicle('buggy', sp); });
+    (S.mode === 'br' ? BR_BIKE_SPOTS : BIKE_SPOTS)
+      .forEach(function (sp) { addVehicle('bike', sp); });
+  }
+  /* Buggy passenger seat: nearest living ally boards when you drive,
+     rides in the right seat, shoots at enemies, exits with you. */
+  function boardPassenger(v) {
+    if (!v || v.kind !== 'buggy' || v.passenger) return;
+    var best = null, bd = 20;
+    S.bots.forEach(function (b) {
+      if (b.team !== 'ally' || !b.alive || b.downed || b.dropping || b.passengerIn) return;
+      var d = b.mesh.position.distanceTo(v.mesh.position);
+      if (d < bd) { bd = d; best = b; }
     });
+    if (best) {
+      v.passenger = best; best.passengerIn = v; best.shootTimer = 0.4;
+      banner('🪑 ' + best.name + ' riding shotgun!', 1800);
+      feed('<b>' + esc(best.name) + '</b> took the passenger seat');
+    }
+  }
+  function seatPassenger(v) {
+    var b = v.passenger;
+    if (!b) return;
+    if (!b.alive || b.downed) { exitPassenger(v, true); return; }
+    b.mesh.position.set(v.mesh.position.x + Math.cos(v.yaw) * 0.45, 0.62,
+                        v.mesh.position.z - Math.sin(v.yaw) * 0.45);
+    b.mesh.rotation.y = v.yaw; b.yaw = v.yaw; b.movingNow = false;
+  }
+  function exitPassenger(v, forced) {
+    var b = v && v.passenger;
+    if (!b) return;
+    v.passenger = null; b.passengerIn = null;
+    b.mesh.position.set(v.mesh.position.x + Math.cos(v.yaw) * (forced ? 2.8 : 2.2), 0,
+                        v.mesh.position.z - Math.sin(v.yaw) * (forced ? 2.8 : 2.2));
+    collide(b.mesh.position, 0.5, 0);
+    b.mesh.position.y = groundHeightAt(b.mesh.position.x, b.mesh.position.z);
   }
   function nearestVehicle() {
     if (!S.vehicles) return null;
@@ -2855,10 +3201,12 @@
     v.exploded = true; v.alive = false; v.hp = 0;
     v.headlight.intensity = 0;
     v.bodyMat.color.setHex(0x141414);
+    exitPassenger(v, true);
     if (S.driving === v) exitVehicle(true);
     if (window.VSAudio.engine) window.VSAudio.engine(0);
-    explode(v.mesh.position.clone().setY(0.9), 7.5, 92, byPlayer, 'BUGGY');
-    banner('🔥 BUGGY DESTROYED', 1800);
+    explode(v.mesh.position.clone().setY(0.9), 7.5, 92, byPlayer,
+            vehicleSpec(v.kind).name);
+    banner('🔥 ' + vehicleSpec(v.kind).name + ' DESTROYED', 1800);
   }
   function enterVehicle(v) {
     if (!v || !v.alive || S.driving || !S.player.alive || S.drop.active) return;
@@ -2866,13 +3214,17 @@
     firing = false; aiming = false; S.healCast = null;
     v.headlight.intensity = 2.4;
     S.yaw = v.yaw;
-    banner('🚙 VOID BUGGY — WASD drive · SPACE handbrake · H horn · F exit', 2600);
+    boardPassenger(v);
+    banner(vehicleSpec(v.kind).icon + ' ' + vehicleSpec(v.kind).name +
+      ' — WASD drive · SPACE handbrake · H horn · F exit' +
+      (v.kind === 'bike' ? ' · fast but fragile!' : ''), 2600);
     if (window.VSAudio.engine) window.VSAudio.engine(0.18);
     haptic(20); updateHUD(true);
   }
   function exitVehicle(forced) {
     var v = S.driving;
     if (!v) return;
+    exitPassenger(v, forced);
     S.driving = null;
     v.headlight.intensity = 0;
     var pos = S.player.mesh.position;
@@ -2883,7 +3235,7 @@
     pos.y = groundHeightAt(pos.x, pos.z);
     S.vel.set(0, 0, 0); S.grounded = true; S.vy = 0;
     if (window.VSAudio.engine) window.VSAudio.engine(0);
-    if (!forced) banner('🚙 EXITED — squad regrouping on you', 1400);
+    if (!forced) banner(vehicleSpec(v.kind).icon + ' EXITED — squad regrouping on you', 1400);
     updateHUD(true);
   }
   function toggleVehicle() {
@@ -2905,7 +3257,7 @@
         { x: origin.x + dir.x * range, y: origin.y + dir.y * range, z: origin.z + dir.z * range },
         { x: c.x - fx2 * 1.25, y: 0.85, z: c.z - fz2 * 1.25 },
         { x: c.x + fx2 * 1.25, y: 0.85, z: c.z + fz2 * 1.25 });
-      if (hit.dist <= 1.05) {
+      if (hit.dist <= (v.kind === 'bike' ? 0.62 : 1.05)) {
         var dist = hit.t1 * range;
         if (!best || dist < best.dist) best = { vehicle: v, dist: dist,
           point: { x: origin.x + dir.x * dist, y: origin.y + dir.y * dist, z: origin.z + dir.z * dist } };
@@ -2922,13 +3274,13 @@
     var steer = clamp(strafe, -1, 1);
     var handbrake = !!(keys.Space || S.touchDrive.handbrake);
     var prevX = v.mesh.position.x, prevZ = v.mesh.position.z;
-    var next = vehicleStep({ x: prevX, z: prevZ, yaw: v.yaw, speed: v.speed },
+    var next = vehicleStep({ x: prevX, z: prevZ, yaw: v.yaw, speed: v.speed, kind: v.kind },
       { throttle: throttle, steer: steer, handbrake: handbrake }, dt);
     v.yaw = next.yaw; v.speed = next.speed; v.steer = next.steer;
     v.mesh.position.x = clamp(next.x, -ARENA + 1, ARENA - 1);
     v.mesh.position.z = clamp(next.z, -ARENA + 1, ARENA - 1);
     var preCollideX = v.mesh.position.x, preCollideZ = v.mesh.position.z;
-    collide(v.mesh.position, 1.45, 0);
+    collide(v.mesh.position, vehicleSpec(v.kind).radius, 0);
     var pushed = Math.hypot(v.mesh.position.x - preCollideX,
                             v.mesh.position.z - preCollideZ);
     if (pushed > 0.04 && Math.abs(v.speed) > 3) {
@@ -2944,26 +3296,28 @@
     if (S.stats) S.stats.vehicleDistance +=
       Math.hypot(v.mesh.position.x - prevX, v.mesh.position.z - prevZ);
     v.mesh.rotation.y = v.yaw;
-    v.mesh.rotation.z = -v.steer * clamp(Math.abs(v.speed) / 24, 0, 1) * 0.06;
+    v.mesh.rotation.z = vehicleLean(v.kind, v.speed, v.steer);
     v.mesh.rotation.x = clamp((throttle > 0 ? -0.02 : throttle < 0 ? 0.025 : 0), -0.03, 0.03);
     v.wheels.forEach(function (w) {
       w.tyre.rotation.x += v.speed * dt / 0.44;
       w.hub.rotation.x += v.speed * dt / 0.44;
       if (w.front) w.pivot.rotation.y = -v.steer * 0.42;
     });
-    /* seat the player in the driver seat (left) */
+    /* seat the player: buggy left seat, bike centre saddle */
     var pos = S.player.mesh.position;
-    pos.set(v.mesh.position.x - Math.cos(v.yaw) * 0.45, 0.62,
-            v.mesh.position.z + Math.sin(v.yaw) * 0.45);
+    if (v.kind === 'bike') pos.set(v.mesh.position.x, 0.72, v.mesh.position.z);
+    else pos.set(v.mesh.position.x - Math.cos(v.yaw) * 0.45, 0.62,
+                 v.mesh.position.z + Math.sin(v.yaw) * 0.45);
+    seatPassenger(v);
     S.player.mesh.rotation.y = v.yaw;
     S.vel.set(0, 0, 0); S.grounded = true; S.vy = 0;
     S.moveSpeedNow = Math.abs(v.speed);
     if (window.VSAudio.engine)
-      window.VSAudio.engine(clamp(Math.abs(v.speed) / 24 + Math.abs(throttle) * 0.22, 0.12, 1));
+      window.VSAudio.engine(clamp(Math.abs(v.speed) / vehicleSpec(v.kind).maxSpeed + Math.abs(throttle) * 0.22, 0.12, 1));
     /* run-over: enemies only, allies get nudged aside */
     var dmg = runOverDamage(v.speed);
     S.bots.forEach(function (b) {
-      if (!b.alive || b.dropping) return;
+      if (!b.alive || b.dropping || b.passengerIn === v) return;
       var d = Math.hypot(b.mesh.position.x - v.mesh.position.x,
                          b.mesh.position.z - v.mesh.position.z);
       if (d > 2.1) return;
@@ -2975,10 +3329,10 @@
       }
       if (dmg > 0 && performance.now() - (b.runOverAt || 0) > 900) {
         b.runOverAt = performance.now();
-        damageBot(b, dmg, true, '🚙 ' + S.playerName);
+        damageBot(b, dmg, true, vehicleSpec(v.kind).icon + ' ' + S.playerName);
         v.speed *= 0.82; S.shake = Math.max(S.shake, 0.25); haptic(40);
         if (window.VSAudio.crash) window.VSAudio.crash();
-        banner('🚙 RUN OVER! +' + Math.round(dmg), 1200);
+        banner(vehicleSpec(v.kind).icon + ' RUN OVER! +' + Math.round(dmg), 1200);
       }
     });
     if (Math.abs(v.speed) > 9 && Math.random() < 0.5)
@@ -2989,18 +3343,18 @@
     (S.vehicles || []).forEach(function (v) {
       if (S.driving !== v && Math.abs(v.speed) > 0.05) {
         var next = vehicleStep({ x: v.mesh.position.x, z: v.mesh.position.z,
-          yaw: v.yaw, speed: v.speed }, { throttle: 0, steer: 0 }, dt);
+          yaw: v.yaw, speed: v.speed, kind: v.kind }, { throttle: 0, steer: 0 }, dt);
         v.speed = next.speed;
         v.mesh.position.x = clamp(next.x, -ARENA + 1, ARENA - 1);
         v.mesh.position.z = clamp(next.z, -ARENA + 1, ARENA - 1);
-        collide(v.mesh.position, 1.45, 0);
-        v.mesh.rotation.y = v.yaw;
+        collide(v.mesh.position, vehicleSpec(v.kind).radius, 0);
+        v.mesh.rotation.y = v.yaw; v.mesh.rotation.z *= 0.9;
       }
-      if (v.alive && v.hp < 130) {
+      if (v.alive && v.hp < v.maxHp * 0.38) {
         v.smokeT -= dt;
         if (v.smokeT <= 0) {
-          v.smokeT = v.hp < 60 ? 0.08 : 0.2;
-          burst(v.mesh.position.clone().setY(1.1), v.hp < 60 ? 0xff7a2a : 0x555560, 3);
+          v.smokeT = v.hp < v.maxHp * 0.18 ? 0.08 : 0.2;
+          burst(v.mesh.position.clone().setY(1.1), v.hp < v.maxHp * 0.18 ? 0xff7a2a : 0x555560, 3);
         }
       }
     });
@@ -3015,7 +3369,7 @@
       }
     });
     /* airdrop timer + fall (BR, after the player lands) */
-    if (S.mode === 'br' && !S.airdrop && !S.drop.active && S.player.alive) {
+    if (isBrMap() && !S.airdrop && !S.drop.active && S.player.alive) {
       S.airdropT -= dt;
       if (S.airdropT <= 0) spawnAirdrop();
     }
@@ -3039,7 +3393,7 @@
     var text = '', btnText = '';
     if (S.player.alive && !S.drop.active && !S.inventoryOpen) {
       if (S.driving) {
-        text = (isTouch() ? '' : 'F ') + 'EXIT BUGGY · H horn · SPACE handbrake';
+        text = (isTouch() ? '' : 'F ') + 'EXIT ' + vehicleSpec(S.driving.kind).name + ' · H horn · SPACE handbrake';
         btnText = 'EXIT';
       } else {
         var loot = nearestLoot();
@@ -3052,8 +3406,8 @@
           text = (isTouch() ? 'TAP PICK: ' : 'E ') + 'PICK UP ' + lootLabel(loot);
           btnText = 'PICK';
         } else if (veh) {
-          text = (isTouch() ? 'TAP DRIVE: ' : 'F ') + 'DRIVE VOID BUGGY (' +
-            Math.ceil(veh.hp) + ' HP)';
+          text = (isTouch() ? 'TAP DRIVE: ' : 'F ') + 'DRIVE ' +
+            vehicleSpec(veh.kind).name + ' (' + Math.ceil(veh.hp) + ' HP)';
           btnText = 'DRIVE';
         }
       }
@@ -3077,6 +3431,9 @@
         $('speedText').textContent = Math.round(Math.abs(S.driving.speed) * 3.6);
         $('vehicleHpFill').style.width =
           clamp(S.driving.hp / S.driving.maxHp * 100, 0, 100) + '%';
+        var vn = $('vehicleName');
+        if (vn) vn.textContent = vehicleSpec(S.driving.kind).name +
+          (S.driving.passenger ? ' · 🪑 ' + S.driving.passenger.name : '');
       }
     }
   }
@@ -3096,7 +3453,7 @@
     var w = WEAPONS[S.weapon];
     if (S.reloading || S.ammo[S.weapon] >= magSize(S.weapon) || !S.player.alive ||
         S.drop.active || S.driving || S.inventoryOpen) return;
-    if (S.mode === 'br' && S.reserve[S.weapon] <= 0) {
+    if (isBrMap() && S.reserve[S.weapon] <= 0) {
       banner('NO RESERVE AMMO — LOOT AN AMMO BOX', 1500);
       window.VSAudio.click(); return;
     }
@@ -3108,7 +3465,7 @@
     setTimeout(function () {
       if (S !== match) return;
       var want = magSize(weapon) - S.ammo[weapon];
-      if (S.mode === 'br') {
+      if (isBrMap()) {
         var take = Math.min(want, S.reserve[weapon]);
         S.reserve[weapon] -= take; S.ammo[weapon] += take;
       } else S.ammo[weapon] = magSize(weapon);
@@ -3138,6 +3495,73 @@
     if (online && ['venom', 'titan', 'shadow'].indexOf(S.character.id) >= 0)
       feed('Ability is visual-only online (server owns health/damage)');
     updateHUD();
+  }
+  /* Phase 8 radio quick-chat */
+  function showRadio(fromName, msg, mine) {
+    var el = $('radioToast');
+    if (el) {
+      el.innerHTML = '<b>' + esc(fromName) + '</b> 📻 ' + msg.icon + ' ' + esc(msg.text);
+      el.classList.remove('hidden');
+      el.classList.toggle('mine', !!mine);
+      clearTimeout(showRadio._t);
+      showRadio._t = setTimeout(function () { el.classList.add('hidden'); }, 3200);
+    }
+    feed('📻 <b>' + esc(fromName) + '</b> ' + esc(msg.text));
+    if (window.VSAudio.radio) window.VSAudio.radio();
+  }
+  function sendRadio(id) {
+    if (!S || !S.running || S.paused || S.ended) return;
+    var msg = radioMessage(id);
+    if (!msg) return;
+    var now = performance.now();
+    if (now - (S.radioAt || 0) < 1200) return;
+    S.radioAt = now;
+    if (S.stats) S.stats.radioUsed = (S.stats.radioUsed || 0) + 1;
+    toggleRadioMenu(false);
+    if (S.mode === 'multiplayer') {
+      if (callbacks.onRadio) callbacks.onRadio(id);
+      showRadio(S.playerName, msg, true);
+      return;
+    }
+    showRadio(S.playerName, msg, true);
+    var allies = S.bots.filter(function (b) {
+      return b.team === 'ally' && b.alive && !b.downed && !b.dropping;
+    });
+    if (!allies.length) return;
+    if (id === 'enemy' || id === 'help' || id === 'revive' || id === 'go')
+      S.allyBoostT = 6;
+    var ally = allies[0], match = S;
+    allies.forEach(function (b) {
+      if (b.mesh.position.distanceTo(S.player.mesh.position) <
+          ally.mesh.position.distanceTo(S.player.mesh.position)) ally = b;
+    });
+    setTimeout(function () {
+      if (S !== match || !S.running || !ally.alive) return;
+      var r = radioReply(id, ally.name);
+      if (r) { showRadio(r.from, msg, false);
+        feed('↩ <b>' + esc(r.from) + '</b> ' + esc(r.text)); }
+    }, 650);
+  }
+  function receiveRadio(data) {
+    if (!S || !data) return;
+    var msg = radioMessage(data.radio);
+    if (!msg) return;
+    showRadio(data.from || data.name || 'TEAM', msg, false);
+  }
+  function toggleRadioMenu(force) {
+    var menu = $('radioMenu');
+    if (!menu) return;
+    var open = force != null ? force : menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !open);
+    if (open) {
+      menu.innerHTML = RADIO_MESSAGES.map(function (m) {
+        return '<button type="button" class="radio-opt" data-radio="' + m.id + '">' +
+          m.icon + ' ' + m.text + '<small>' + m.key + '</small></button>';
+      }).join('');
+      menu.querySelectorAll('[data-radio]').forEach(function (btn) {
+        btn.addEventListener('click', function () { sendRadio(btn.dataset.radio); });
+      });
+    }
   }
   function playEmote() {
     if (!S || !S.running || S.paused || !S.player.alive) return;
@@ -3515,6 +3939,35 @@
       if (bot.bleedT <= 0) { killBot(bot, false, 'BLEED OUT'); return; }
       animateBot(bot, dt); return;
     }
+    /* buggy passenger: rides, aims + shoots from the seat, no walking */
+    if (bot.passengerIn) {
+      var pv = bot.passengerIn;
+      if (!pv.alive || S.driving !== pv) exitPassenger(pv, true);
+      else {
+        seatPassenger(pv);
+        var pTarget = null, pBest = 52;
+        S.bots.forEach(function (b) {
+          if (b.alive && !b.downed && !b.dropping && b.teamId !== bot.teamId) {
+            var d = pos.distanceTo(b.mesh.position);
+            if (d < pBest) { pBest = d; pTarget = b; }
+          }
+        });
+        bot.shootTimer -= dt;
+        if (pTarget) {
+          bot.yaw = Math.atan2(pTarget.mesh.position.x - pos.x,
+                               pTarget.mesh.position.z - pos.z);
+          bot.mesh.rotation.y = bot.yaw;
+          if (bot.shootTimer <= 0 &&
+              !losBlocked(pos.x, pos.z, pTarget.mesh.position.x, pTarget.mesh.position.z)) {
+            botShoot(bot, pTarget.mesh.position.clone()
+              .setY(pTarget.mesh.position.y + 1.2), pTarget);
+            bot.shootTimer = rand(0.55, 1.0);
+          }
+        }
+        bot.movingNow = false; bot.shootAnimT = Math.max(0, (bot.shootAnimT || 0) - dt);
+        animateBot(bot, dt); return;
+      }
+    }
     /* revive a downed teammate (player included) before fighting */
     var rescue = null, rescueDist = 1e9, rescuePlayer = false;
     if (S.mode === 'br') {
@@ -3636,7 +4089,7 @@
           pos.x = clamp(S.player.mesh.position.x + rand(-5, 5), -ARENA + 2, ARENA - 2);
           pos.z = clamp(S.player.mesh.position.z + rand(-5, 5), -ARENA + 2, ARENA - 2);
           collide(pos, 0.5, pos.y);
-        } else if (pdAlly > 24) catchUp = 1.85; // sprint to regroup / chase the buggy
+        } else if (pdAlly > 24) catchUp = S.allyBoostT > 0 ? 2.3 : 1.85; // sprint to regroup
       }
       pos.x += (moveX / ml) * bot.speed * catchUp * dt;
       pos.z += (moveZ / ml) * bot.speed * catchUp * dt;
@@ -3704,7 +4157,8 @@
     var mins = Math.max(0, Math.round((performance.now() - S.startedAt) / 1000));
     var coins = S.kills * 15 + (won ? 100 : 30) +
       (S.mode === 'training' ? Math.floor(S.score / 20) : 0);
-    var placement = null;
+    var placement = S.placement || null;
+    if (isOnlineBr() && won) placement = 1;
     if (S.mode === 'br') {
       if (won) placement = 1;
       else {
@@ -3726,6 +4180,7 @@
       vehicleDistance: S.stats ? Math.round(S.stats.vehicleDistance) : 0,
       damageDealt: S.stats ? Math.round(S.stats.damageDealt) : 0,
       ggLevel: S.ggLevel || 0, trainBestStreak: S.trainBestStreak || 0,
+      radioUsed: S.stats ? (S.stats.radioUsed || 0) : 0,
       trainGrade: S.mode === 'training'
         ? trainingGrade(S.score, S.shots ? Math.round(S.hits / S.shots * 100) : 0) : null,
       weather: S.weather || 'clear',
@@ -3767,6 +4222,18 @@
     if (callbacks.onEnd) callbacks.onEnd(result);
   }
 
+  function makeZoneWall() {
+    var wall = new THREE.Mesh(
+      new THREE.CylinderGeometry(1, 1, 26, 48, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xe10600, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
+    wall.position.y = 13; scene.add(wall); S.zoneWall = wall;
+    syncZoneWall();
+  }
+  function syncZoneWall() {
+    if (!S || !S.zoneWall || !S.zone) return;
+    S.zoneWall.scale.set(S.zone.radius, 1, S.zone.radius);
+    S.zoneWall.position.x = S.zone.x; S.zoneWall.position.z = S.zone.z;
+  }
   function setupMode() {
     var mode = S.mode, i;
     if (mode === 'br') {
@@ -3802,10 +4269,7 @@
         }
       }
       S.zone = { x: 0, z: 0, radius: 92, target: 92, timer: 24, phase: 1 };
-      var wall = new THREE.Mesh(
-        new THREE.CylinderGeometry(1, 1, 26, 48, 1, true),
-        new THREE.MeshBasicMaterial({ color: 0xe10600, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
-      wall.position.y = 13; scene.add(wall); S.zoneWall = wall;
+      makeZoneWall();
       banner('🪂 BATTLE ROYALE ' + plan.kind.toUpperCase() + ' — 5 DISTRICTS, DROP!', 2600);
     } else if (mode === 'tdm') {
       for (i = 0; i < 3; i++)
@@ -3836,7 +4300,12 @@
       }
       banner('🔫 GUN GAME — every kill = next weapon. Clear all 5 to win!', 2800);
     } else if (mode === 'multiplayer') {
-      banner(S.mpMode === 'duo' ? 'DUO 2v2 — FIRST TEAM TO 10'
+      if (isOnlineBr()) {
+        makeZoneWall();
+        banner('🪂 ONLINE BR ' + (S.mpMode === 'brduo' ? 'DUO' : 'SOLO') +
+          ' — server zone, no respawns, last ' +
+          (S.mpMode === 'brduo' ? 'team' : 'player') + ' wins!', 3000);
+      } else banner(S.mpMode === 'duo' ? 'DUO 2v2 — FIRST TEAM TO 10'
         : S.mpMode === 'squad' ? 'SQUAD 4v4 — FIRST TEAM TO 10'
         : 'ONLINE FFA — FIRST TO 10 KILLS', 2400);
     }
@@ -3856,7 +4325,7 @@
   }
   function start(mode, opts) {
     stopLoop(); disposeScene(); // free GPU buffers from previous match
-    setArenaForMode(mode); // Phase 4: BR gets the big map
+    setArenaForMode(mode, opts.mpMode); // BR + Online BR get the big map
     var character = opts.character;
     S = {
       mode: mode, brTeam: opts.brTeam || 'solo', running: true, paused: false, ended: false,
@@ -3874,7 +4343,14 @@
       kills: 0, deaths: 0, score: 0, teamScore: 0, enemyScore: 0,
       wave: 1, waveTimer: 0, timeLeft: 0, respawnTimer: 0,
       yaw: Math.PI, pitch: 0, vy: 0, grounded: true, sprinting: false,
-      walkPhase: 0, stepTimer: 0, zone: { x: 0, z: 0, radius: 92 }, switchDur: 0.38,
+      placement: null, radioReply: null, radioAt: 0, allyBoostT: 0,
+      spectateRemoteId: null,
+      walkPhase: 0, stepTimer: 0,
+      zone: opts.zone ? { x: opts.zone.x || 0, z: opts.zone.z || 0,
+        radius: opts.zone.radius || 92, target: opts.zone.target || 92,
+        timer: opts.zone.timer, phase: opts.zone.phase || 1, dps: opts.zone.dps || 0 }
+        : { x: 0, z: 0, radius: 92, target: 92, timer: 24, phase: 1 },
+      switchDur: 0.38,
       startedAt: performance.now(), stateTimer: 0, minimapTimer: 0,
       character: character,
       customization: window.VSCharacters.normalizeCustom(opts.customization),
@@ -3894,7 +4370,7 @@
       healCast: null, inventoryOpen: false, suppressPause: false,
       touchDrive: { gas: false, brake: false, handbrake: false },
       abilityShield: 0,
-      stats: { headshots: 0, revives: 0, lootPickups: 0, vehicleDistance: 0, damageDealt: 0 },
+      stats: { headshots: 0, revives: 0, lootPickups: 0, vehicleDistance: 0, damageDealt: 0, radioUsed: 0 },
       mvpStats: {}, weather: 'clear', dayT: 0.10, dayCycleOn: false, skyNow: null,
       lastHurtAt: 0, fpsEma: 60, frameMsEma: 16.7, fpsT: 0, qualT: 0, qualStep: 0, flashT: 0,
       frameSamples: [], perf: null,
@@ -3934,13 +4410,14 @@
     var mesh = rig.group;
     var spawn = mode === 'multiplayer' && opts.spawn ? opts.spawn :
       mode === 'br' ? BR_SPAWNS[Math.floor(Math.random() * BR_SPAWNS.length)] : SPAWNS[0];
-    mesh.position.set(spawn[0], 0, spawn[1]);
+    mesh.position.set(spawn[0], opts.spawnY || 0, spawn[1]);
     mesh.add(textSprite(S.playerName, opts.clanColor || '#ffffff'));
     scene.add(mesh);
     S.player.mesh = mesh; S.player.rig = rig;
     S.player.canopy = makeCanopy(0xe10600); mesh.add(S.player.canopy);
-    if (mode === 'br') {
-      mesh.position.y = 120; // Phase 4: higher drop over the big map
+    if (mode === 'br' || isOnlineBr()) {
+      if (mode === 'br') mesh.position.y = 120; // higher drop, big map
+      else if (!mesh.position.y) mesh.position.y = 100; // server parachute spawn
       S.drop.active = true; S.drop.chute = false; S.drop.vy = -6;
       S.grounded = false; S.pitch = -0.28;
     }
@@ -3973,8 +4450,8 @@
       return '<span>' + (i + 1) + ' ' + WEAPONS[id].name.replace('VOID-', '') + '</span>';
     }).join('');
     $('killFeed').innerHTML = '';
-    var dh = $('dropHud'); if (dh) dh.classList.toggle('hidden', mode !== 'br');
-    var db = $('btnDeploy'); if (db) db.classList.toggle('hidden', mode !== 'br');
+    var dh = $('dropHud'); if (dh) dh.classList.toggle('hidden', !isBrMap());
+    var db = $('btnDeploy'); if (db) db.classList.toggle('hidden', !isBrMap());
     var sh = $('squadHud'); if (sh) sh.classList.add('hidden');
     var rh = $('reviveHud'); if (rh) rh.classList.add('hidden');
     ['interactHud','vehicleHud','castHud','inventoryMenu','spectateHud'].forEach(function (id) {
@@ -4001,9 +4478,10 @@
     var enemyTeam = S.mpMode && S.mpMode !== 'ffa' && r.team != null && r.team !== S.myTeam;
     mesh.add(textSprite((teammate ? '◆ ' : '') + (r.name || 'PLAYER'),
       teammate ? '#5ee07a' : enemyTeam ? '#ff6b61' : '#ffd23f'));
+    var canopy = makeCanopy(0xe10600); canopy.visible = false; mesh.add(canopy);
     scene.add(mesh);
     S.remotes[r.id] = { id: r.id, name: r.name, team: (r.team != null ? r.team : null),
-      mesh: mesh, rig: rig, hitbox: hitbox, hb: hb,
+      mesh: mesh, rig: rig, hitbox: hitbox, hb: hb, canopy: canopy,
       hp: r.hp != null ? r.hp : 100, alive: r.alive !== false, act: r.act || 0,
       recoil: 0, deadT: 0, buffer: [{ t: performance.now(), x: r.x || 0, y: r.y || 0, z: r.z || 0, ry: r.ry || 0, act: r.act || 0 }],
       target: { x: r.x || 0, y: r.y || 0, z: r.z || 0, ry: r.ry || 0 }, walkPhase: 0 };
@@ -4057,6 +4535,7 @@
     if (S.abilityCd > 0) S.abilityCd = Math.max(0, S.abilityCd - dt);
     if (S.abilityT > 0) S.abilityT = Math.max(0, S.abilityT - dt);
     if (S.scanT > 0) S.scanT = Math.max(0, S.scanT - dt);
+    if (S.allyBoostT > 0) S.allyBoostT -= dt;
     if (S.emoteT > 0) S.emoteT = Math.max(0, S.emoteT - dt);
     if (S.healT > 0 && p.alive) {
       S.healT = Math.max(0, S.healT - dt);
@@ -4100,7 +4579,7 @@
       (S.character.id === 'ghost' && S.abilityT > 0 ? 1.25 : 1) *
       (S.character.id === 'nova' && S.abilityT > 0 ? 1.20 : 1) *
       (S.character.id === 'wraith' && S.abilityT > 0 ? 1.18 : 1) *
-      (S.mode === 'br' && S.grounded && inRiver(pos.x, pos.z) ? 0.55 : 1); // wading
+      (isBrMap() && S.grounded && inRiver(pos.x, pos.z) ? 0.55 : 1); // wading
     var fx = Math.sin(S.yaw), fz = Math.cos(S.yaw);
     var rx = -Math.cos(S.yaw), rz = Math.sin(S.yaw);
     var inLen = Math.hypot(fwd, strafe);
@@ -4297,7 +4776,7 @@
       Math.cos(camYaw) * Math.cos(camPitch)).multiplyScalar(12));
     camera.lookAt(look);
     var targetFov = S.driving
-      ? 68 + clamp(Math.abs(S.driving.speed) / 24, 0, 1) * 10
+      ? 68 + clamp(Math.abs(S.driving.speed) / vehicleSpec(S.driving.kind).maxSpeed, 0, 1) * 10
       : aiming ? statsFor(S.weapon).zoom *
         (S.character.id === 'phantom' && S.abilityT > 0 ? 0.78 : 1)
       : 68 + (S.sprinting && S.moveSpeedNow > p.speed ? 7 : 0) + (S.sliding ? 9 : 0);
@@ -4308,8 +4787,18 @@
     if (S.spectating) {
       var specBot = null;
       S.bots.forEach(function (b) { if (b.name === S.spectateName && b.alive) specBot = b; });
+      if (!specBot && S.spectateRemoteId && S.remotes[S.spectateRemoteId] &&
+          S.remotes[S.spectateRemoteId].alive) {
+        var sr = S.remotes[S.spectateRemoteId];
+        specBot = { mesh: sr.mesh, yaw: sr.mesh.rotation.y };
+      }
       if (!specBot) { cycleSpectator(1);
-        S.bots.forEach(function (b) { if (b.name === S.spectateName && b.alive) specBot = b; }); }
+        S.bots.forEach(function (b) { if (b.name === S.spectateName && b.alive) specBot = b; });
+        if (!specBot && S.spectateRemoteId && S.remotes[S.spectateRemoteId] &&
+            S.remotes[S.spectateRemoteId].alive) {
+          var sr2 = S.remotes[S.spectateRemoteId];
+          specBot = { mesh: sr2.mesh, yaw: sr2.mesh.rotation.y };
+        } }
       if (specBot) {
         var sp2 = specBot.mesh.position;
         var orbitYaw = specBot.yaw + S.yaw * 0.0; // follow behind fighter
@@ -4389,6 +4878,7 @@
       }
       applyLod(r.rig, r.mesh.position.distanceTo(pos));
       r.mesh.visible = true;
+      if (r.canopy) r.canopy.visible = r.alive && r.mesh.position.y > 18;
       var moved = before.distanceTo(r.mesh.position);
       r.recoil = Math.max(0, r.recoil - dt * 7);
       if (!r.alive) {
@@ -4400,6 +4890,7 @@
         var rSpeed = dt > 0 ? moved / dt : 0;
         window.VSCharacters.animate(r.rig, {
           state: (r.act & 2) ? 'emote' :
+                 r.mesh.position.y > 18 ? 'canopy' :
                  ((r.act & 16) || r.mesh.position.y > 0.18) ? 'jump' :
                  rSpeed > 8 ? 'sprint' : rSpeed > 4.5 ? 'run' :
                  rSpeed > 0.5 ? 'walk' : 'idle',
@@ -4470,6 +4961,15 @@
     }
 
     // mode timers
+    if (isOnlineBr()) {
+      if (S.zone.timer != null && S.zone.timer > 0) S.zone.timer -= dt;
+      syncZoneWall();
+      var ozd = Math.hypot(pos.x - S.zone.x, pos.z - S.zone.z);
+      if (p.alive && !S.drop.active && ozd > S.zone.radius) {
+        S.zoneTick = (S.zoneTick || 0) + dt;
+        if (S.zoneTick > 1) { S.zoneTick = 0; banner('⚠ GET INSIDE THE ZONE!', 900); }
+      }
+    }
     if (S.mode === 'br' && (p.alive || p.downed || S.spectating)) {
       var z = S.zone;
       if (!S.drop.active) z.timer -= dt;
@@ -4632,6 +5132,13 @@
       if (e.code === 'Digit3') switchWeapon('sniper');
       if (e.code === 'Digit4') switchWeapon('shotgun');
       if (e.code === 'Digit5') switchWeapon('dmr');
+      if (e.code === 'Digit6') sendRadio('enemy');
+      if (e.code === 'Digit7') sendRadio('help');
+      if (e.code === 'Digit8') sendRadio('go');
+      if (e.code === 'Digit9') sendRadio('revive');
+      if (e.code === 'Digit0') sendRadio('loot');
+      if (e.code === 'Minus') sendRadio('zone');
+      if (e.code === 'KeyV') toggleRadioMenu();
       if (e.code === 'KeyP') togglePause();
     });
     document.addEventListener('keyup', function (e) {
@@ -4817,6 +5324,7 @@
     });
     holdBtn('btnAbility', function () { activateAbility(); });
     holdBtn('btnEmote', function () { playEmote(); });
+    holdBtn('btnRadio', function () { toggleRadioMenu(); });
     holdBtn('btnInteract', function () { interactAction(); });
     holdBtn('btnBag', function () { toggleInventory(); });
     holdBtn('btnHeal', function () {
@@ -5020,12 +5528,30 @@
              frameStats: frameStats, battlePass: window.VSBattlePass,
              clan: window.VSClan, gunGame: window.VSGunGame,
              spectator: window.VSSpectator, training: window.VSTraining,
+             radio: window.VSRadio, achievements: window.VSAchievements,
+             onlineBr: window.VSOnlineBr, vehicleSpec: vehicleSpec,
+             vehicleLean: vehicleLean, VEHICLE_SPECS: VEHICLE_SPECS,
              getArena: function () { return ARENA; },
              getObstacles: function () { return OBSTACLES; } }, 
     requestLock: function () {
       if (!isTouch()) lockPointer(); else $('lockPrompt').classList.add('hidden');
     },
     /* multiplayer events (server-authoritative) */
+    receiveRadio: receiveRadio,
+    setHp: function (hp) {
+      if (!S) return;
+      S.player.hp = hp;
+      banner('✚ HP ' + Math.ceil(hp) + ' (server)', 1200);
+      updateHUD(true);
+    },
+    setZone: function (zone, alive) {
+      if (!S || !zone) return;
+      S.zone = { x: zone.x || 0, z: zone.z || 0, radius: zone.radius || 92,
+                 target: zone.target || zone.radius || 92, timer: zone.timer,
+                 phase: zone.phase || 1, dps: zone.dps || 0 };
+      if (alive != null) S.onlineAlive = alive;
+      syncZoneWall(); updateHUD();
+    },
     remoteJoined: function (r) { addRemote(r); feed('<b>' + esc(r.name) + '</b> joined the match'); },
     remoteLeft: function (id, name) {
       if (S && S.remotes[id]) { scene.remove(S.remotes[id].mesh); delete S.remotes[id]; }
@@ -5085,13 +5611,20 @@
       if (targetId === myId) {
         S.player.alive = false; S.player.hp = 0; S.playerDeadT = 0;
         burst(S.player.mesh.position.clone().setY(1.2), 0xe10600, 36);
-        banner('ELIMINATED — RESPAWNING…', 2800);
+        if (isOnlineBr()) {
+          if (roomInfo && roomInfo.placement) S.placement = roomInfo.placement;
+          banner('☠ ELIMINATED' + (S.placement ? ' — #' + S.placement : '') +
+                 ' · spectating…', 3200);
+          startRemoteSpectate(killerId);
+        } else banner('ELIMINATED — RESPAWNING…', 2800);
       } else if (S.remotes[targetId]) {
         var r = S.remotes[targetId]; r.alive = false; r.hp = 0; r.deadT = 0;
         burst(r.mesh.position.clone().setY(1.2), 0xe10600, 34);
         if (killerId === myId) { window.VSAudio.kill(); hitmarker(true); }
       }
       if (roomInfo && roomInfo.teamScores) S.teamScores = roomInfo.teamScores.slice();
+      if (roomInfo && roomInfo.zone) this.setZone(roomInfo.zone, roomInfo.alive);
+      if (isOnlineBr() && S.spectating) cycleSpectator(1);
       updateHUD();
       if (scores && (!S.mpMode || S.mpMode === 'ffa')) {
         Object.keys(scores).forEach(function (id) {
@@ -5105,6 +5638,7 @@
       if (info.mode) S.mpMode = info.mode;
       if (info.team != null) S.myTeam = info.team;
       if (info.teamScores) S.teamScores = info.teamScores.slice();
+      if (info.zone) this.setZone(info.zone, info.alive);
       updateHUD();
     },
     remoteMatchOver: function (msg, myId, nameOf) {
@@ -5113,7 +5647,19 @@
       if (msg.scores && msg.scores[myId]) {
         S.kills = msg.scores[myId].kills; S.deaths = msg.scores[myId].deaths;
       }
-      if (msg.winnerTeam != null) {
+      if (isOnlineBr()) {
+        if (msg.placement) S.placement = msg.placement;
+        var brWon = S.mpMode === 'brduo'
+          ? (msg.winnerTeam != null && msg.winnerTeam === S.myTeam)
+          : msg.winnerId === myId;
+        if (brWon) S.placement = 1;
+        S.spectating = false;
+        endMatch(brWon, brWon
+          ? (S.mpMode === 'brduo' ? 'Your duo is the last team standing!'
+                                  : 'Last player standing — Online BR champion!')
+          : 'Winner: ' + nameOf(msg.winnerId) +
+            (S.placement ? ' · you placed #' + S.placement : ''));
+      } else if (msg.winnerTeam != null) {
         var wonTeam = msg.winnerTeam === S.myTeam;
         endMatch(wonTeam, wonTeam
           ? 'Your team reached 10 first — ' + S.teamScores[S.myTeam] + '–' + S.teamScores[1 - S.myTeam]
