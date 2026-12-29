@@ -218,3 +218,33 @@ server-validated damage, cooldown + range rejection, and chat.
 | 2.0 | VOID STRIKES X: rebrand, parachute drop, Solo/Duo/Squad BR with revive, 5-phase zone |
 | 2.1 | Phase 2: drivable VOID BUGGY, BR loot (weapons/ammo/attachments/armor), airdrop, in-match inventory (this release) |
 | Next | Ranked/leaderboard, online BR sync |
+
+
+## Phase 3 (v2.2.0) — Ranked, Leaderboard, Online Squad
+
+- **Ranked RP** (`profile.rp` in localStorage, migrates to 0):
+  SEASON 1 — VOID AWAKENING. Tiers: 🥉 Bronze 0 · 🥈 Silver 500 ·
+  🥇 Gold 1200 · 💠 Platinum 2200 · 💎 Diamond 3500 · 🔥 Heroic 5200 ·
+  👑 Grandmaster 7500. Formula: BR = placement points (45/32/24/16/10/5/2/0
+  for #1–#8) + 6/kill (cap 48) + 15 win bonus; other modes incl. online =
+  5/kill (cap 40, training cap 30) + 25 win bonus — minus a tier entry cost
+  (0/4/8/14/22/32/45), so a poor finish at a high tier loses RP. Delta is
+  clamped to [-60, +90] and RP is floored at 0. Tier shows in the lobby
+  profile chip + stats, and the result screen animates the RP delta.
+- **Leaderboard**: `GET /leaderboard` (top 50) + WebSocket `submit_result`
+  (works before joining a room; the client reuses the room socket or opens a
+  brief one after a match). Names are sanitized, RP/kills/wins clamped,
+  submissions rate-limited, season-best per name. The board is **in-memory
+  and resets on server restart** (labelled in the UI); RP itself is saved on
+  the device. RP is client-trusted by design (no accounts/database).
+  Auto-submit after matches can be turned off in Settings.
+- **Online squad rooms**: host picks FFA (8), DUO 2v2 (4) or SQUAD 4v4 (8)
+  before CREATE ROOM. Teams are balanced on join, friendly fire is blocked
+  by the server, first team to 10 wins, teammates show ◆ green nameplates /
+  minimap markers, team/all chat toggle in the room, rematch keeps teams.
+  Quick Match is FFA only and never joins a team room.
+
+Tests: `node tests/test_shooting.js` (ranked math) and, with the server
+running, `python tests/test_multiplayer.py` (leaderboard submit/clamp/
+rate-limit, 4-client duo: balanced teams, capacity, friendly-fire block,
+team score, team chat routing, quick-match FFA-only).

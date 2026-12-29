@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES X — multiplayer + static file server (v2.1.0)
+VOID STRIKES X — multiplayer + static file server (v2.2.0)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
   - HTTP  GET /health      -> {"status":"ok", ...}
-  - WS    /ws              -> rooms, position sync, server-validated hits
+  - HTTP  GET /leaderboard -> ranked top 50 (in-memory; resets on restart)
+  - WS    /ws              -> rooms, position sync, server-validated hits,
+                              submit_result (usable before joining a room)
 
-Rooms hold 2-8 players. The server owns health, kills and score.
+Rooms hold 2-8 players (FFA 8, Duo 2v2 = 4, Squad 4v4 = 8).
+The server owns health, kills, team score and friendly-fire rules.
 v1.6 lag compensation: the server keeps a 1s ring buffer of every
 player's positions. A shot claim carries the camera-ray origin/direction
 plus the client's RTT; the server rewinds the target's hitbox to the
@@ -47,6 +50,11 @@ ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 PORT = int(os.environ.get("PORT", "8765"))
 MAX_PLAYERS = 8
+VERSION = "2.2.0"
+SEASON = "SEASON 1 \u2014 VOID AWAKENING"
+# Phase 3 online squad modes: host picks at create; Quick Match is FFA only.
+ROOM_MODES = {"ffa": {"max": 8}, "duo": {"max": 4}, "squad": {"max": 8}}
+TEAM_TARGET_SCORE = 10
 
 # Server-side weapon table — the client cannot invent damage values.
 WEAPONS = {
@@ -209,6 +217,64 @@ def clean_custom(value):
             for key, options in CUSTOM_OPTIONS.items()}
 
 
+# ---- Phase 3 ranked leaderboard (in-memory, top 50) ----
+# RP is earned client-side (localStorage profile) and submitted after a
+# match, so it is client-trusted by design; the server sanitizes the
+# name, clamps every number and rate-limits submissions. The board is
+# season-best per name and resets whenever the server restarts.
+leaderboard = {}          # NAME -> {"name","rp","kills","wins","updated"}
+_submit_log = {}          # ip -> [monotonic timestamps]
+
+
+def clean_name(value):
+    name = "".join(c for c in str(value or "")[:20] if c not in "<>&\"'")
+    return " ".join(name.split()).strip() or "PLAYER"
+
+
+def _clamp_int(value, lo, hi):
+    try:
+        return max(lo, min(hi, int(float(value))))
+    except (TypeError, ValueError):
+        return lo
+
+
+def leaderboard_entries(limit=50):
+    ranked = sorted(leaderboard.values(),
+                    key=lambda e: (-e["rp"], -e["kills"], -e["wins"], e["name"]))
+    return [{"rank": i + 1, "name": e["name"], "rp": e["rp"],
+             "kills": e["kills"], "wins": e["wins"]}
+            for i, e in enumerate(ranked[:limit])]
+
+
+def submit_result(msg, ip, conn_count):
+    """Validate + store one ranked submission. Returns (ok, payload)."""
+    now = time.monotonic()
+    log = [t for t in _submit_log.get(ip, []) if now - t < 60]
+    if conn_count > 5 or len(log) >= 20:
+        _submit_log[ip] = log
+        return False, {"type": "error",
+                       "message": "Leaderboard submit rate limit \u2014 try again in a minute."}
+    log.append(now)
+    _submit_log[ip] = log
+    name = clean_name(msg.get("name"))
+    entry = {"name": name,
+             "rp": _clamp_int(msg.get("rp"), 0, 15000),
+             "kills": _clamp_int(msg.get("kills"), 0, 100000),
+             "wins": _clamp_int(msg.get("wins"), 0, 10000),
+             "updated": now}
+    key = name.upper()
+    old = leaderboard.get(key)
+    if old is None or entry["rp"] >= old["rp"]:
+        if old is not None:  # season-best: never let a submit lower stats
+            entry["kills"] = max(entry["kills"], old["kills"])
+            entry["wins"] = max(entry["wins"], old["wins"])
+        leaderboard[key] = entry
+    entries = leaderboard_entries()
+    rank = next((e["rank"] for e in entries if e["name"].upper() == key), None)
+    return True, {"type": "leaderboard", "season": SEASON, "entries": entries,
+                  "yourRank": rank, "note": "In-memory board \u2014 resets on server restart."}
+
+
 class Player:
     def __init__(self, ws, name, character, custom=None):
         self.id = uuid.uuid4().hex[:8]
@@ -224,6 +290,7 @@ class Player:
         self.alive = True
         self.last_shot = 0.0
         self.room = None
+        self.team = None  # Phase 3: 0/1 in duo/squad rooms, None in FFA
         self.history = deque()
 
     def record(self, now=None):
@@ -255,17 +322,37 @@ class Player:
                 "custom": self.custom, "act": self.act,
                 "x": self.x, "y": self.y, "z": self.z, "ry": self.ry,
                 "hp": self.hp, "kills": self.kills, "deaths": self.deaths,
-                "alive": self.alive}
+                "alive": self.alive, "team": self.team}
 
 
 class Room:
-    def __init__(self, code):
+    def __init__(self, code, mode="ffa"):
         self.code = code
+        self.mode = mode if mode in ROOM_MODES else "ffa"
+        self.max_players = ROOM_MODES[self.mode]["max"]
         self.players = {}  # id -> Player
         self.started = False
         self.finished = False
         self.host_id = None
         self.rematch_votes = set()
+        self.team_scores = [0, 0]  # duo/squad: first team to 10
+
+    def info(self):
+        return {"mode": self.mode, "maxPlayers": self.max_players,
+                "teamScores": list(self.team_scores),
+                "targetScore": TEAM_TARGET_SCORE}
+
+
+def assign_team(room, player):
+    """Balanced teams: join the smaller side (ties -> team 0)."""
+    if room.mode == "ffa":
+        player.team = None
+        return
+    counts = [0, 0]
+    for p in room.players.values():
+        if p is not player and p.team in (0, 1):
+            counts[p.team] += 1
+    player.team = 0 if counts[0] <= counts[1] else 1
 
 
 rooms = {}
@@ -281,6 +368,10 @@ async def start_match(room, rematch=False):
     room.started = True
     room.finished = False
     room.rematch_votes.clear()
+    room.team_scores = [0, 0]
+    for pl in room.players.values():  # rematch keeps teams; fill any gaps
+        if room.mode != "ffa" and pl.team not in (0, 1):
+            assign_team(room, pl)
     for pl in room.players.values():
         pl.hp = 100
         pl.kills = 0
@@ -289,7 +380,7 @@ async def start_match(room, rematch=False):
         pl.last_shot = 0.0
         place_at_spawn(pl, room)
     await broadcast(room, {"type": "match_started", "code": room.code,
-                           "rematch": rematch,
+                           "rematch": rematch, "room": room.info(),
                            "players": [pl.public() for pl in room.players.values()]})
 
 
@@ -335,8 +426,14 @@ async def broadcast(room, payload, exclude=None):
 
 
 def place_at_spawn(player, room):
-    idx = list(room.players).index(player.id) % len(SPAWNS)
-    player.x, player.z = SPAWNS[idx]
+    if room.mode != "ffa" and player.team in (0, 1):
+        side = [(-38, -38), (-38, 38), (-42, 0), (-28, -40)] if player.team == 0 \
+            else [(38, -38), (38, 38), (42, 0), (28, 40)]
+        mates = [p.id for p in room.players.values() if p.team == player.team]
+        player.x, player.z = side[mates.index(player.id) % len(side)]
+    else:
+        idx = list(room.players).index(player.id) % len(SPAWNS)
+        player.x, player.z = SPAWNS[idx]
     player.y = 0.0
     player.history.clear()
     player.record()
@@ -358,6 +455,10 @@ async def handle_shoot(player, msg):
     target = room.players.get(msg.get("targetId", ""))
     if weapon is None or target is None or target.id == player.id or not target.alive:
         await send(player, {"type": "shot_rejected", "reason": "invalid target"})
+        return
+    if (room.mode != "ffa" and player.team in (0, 1)
+            and target.team == player.team):
+        await send(player, {"type": "shot_rejected", "reason": "friendly fire is off"})
         return
     now = time.monotonic()
     if now - player.last_shot < weapon["cooldown"]:
@@ -440,16 +541,22 @@ async def handle_shoot(player, msg):
         target.alive = False
         target.deaths += 1
         player.kills += 1
+        if room.mode != "ffa" and player.team in (0, 1):
+            room.team_scores[player.team] += 1
+        scores = {p.id: {"kills": p.kills, "deaths": p.deaths, "team": p.team}
+                  for p in room.players.values()}
         await broadcast(room, {"type": "death", "targetId": target.id,
-                               "killerId": player.id,
-                               "scores": {p.id: {"kills": p.kills, "deaths": p.deaths}
-                                          for p in room.players.values()}})
-        if player.kills >= 10 and not room.finished:
+                               "killerId": player.id, "scores": scores,
+                               "room": room.info()})
+        team_won = (room.mode != "ffa" and player.team in (0, 1)
+                    and room.team_scores[player.team] >= TEAM_TARGET_SCORE)
+        ffa_won = room.mode == "ffa" and player.kills >= TEAM_TARGET_SCORE
+        if (team_won or ffa_won) and not room.finished:
             room.finished = True
             room.rematch_votes.clear()
             await broadcast(room, {"type": "match_over", "winnerId": player.id,
-                                   "scores": {p.id: {"kills": p.kills, "deaths": p.deaths}
-                                              for p in room.players.values()}})
+                                   "winnerTeam": player.team if team_won else None,
+                                   "room": room.info(), "scores": scores})
         else:
             asyncio.create_task(respawn(target, room))
 
@@ -467,6 +574,9 @@ async def respawn(player, room):
 
 async def handler(ws):
     player = None
+    submit_count = 0
+    remote = getattr(ws, "remote_address", None)
+    client_ip = str(remote[0]) if remote else "unknown"
     try:
         async for raw in ws:
             try:
@@ -475,13 +585,26 @@ async def handler(ws):
                 continue
             kind = msg.get("type")
 
+            if kind == "submit_result":
+                submit_count += 1
+                _ok, payload = submit_result(msg, client_ip, submit_count)
+                await ws.send(json.dumps(payload))
+                continue
+            if kind == "get_leaderboard":
+                await ws.send(json.dumps(
+                    {"type": "leaderboard", "season": SEASON,
+                     "entries": leaderboard_entries(),
+                     "note": "In-memory board \u2014 resets on server restart."}))
+                continue
+
             if kind in ("create", "join", "quick_join") and player is None:
                 quick = False
                 if kind == "quick_join":
                     # Public quick match: join the fullest open lobby, else create.
                     open_rooms = [r for r in rooms.values()
-                                  if not r.started and not r.finished
-                                  and 0 < len(r.players) < MAX_PLAYERS]
+                                  if r.mode == "ffa"  # Quick Match is FFA only
+                                  and not r.started and not r.finished
+                                  and 0 < len(r.players) < r.max_players]
                     if open_rooms:
                         room = max(open_rooms, key=lambda r: len(r.players))
                         kind = "join"
@@ -491,20 +614,22 @@ async def handler(ws):
                         kind = "create"
                     quick = True
                 elif kind == "create":
-                    room = Room(new_code())
+                    room = Room(new_code(), str(msg.get("mode", "ffa")).lower())
                     rooms[room.code] = room
                 else:
                     room = rooms.get(str(msg.get("code", "")).strip().upper())
                     if room is None:
                         await ws.send(json.dumps({"type": "error", "message": "Room not found. Check the code."}))
                         continue
-                    if len(room.players) >= MAX_PLAYERS:
-                        await ws.send(json.dumps({"type": "error", "message": "Room is full (8 players)."}))
+                    if len(room.players) >= room.max_players:
+                        await ws.send(json.dumps({"type": "error",
+                            "message": "Room is full (%d players)." % room.max_players}))
                         continue
                 player = Player(ws, msg.get("name", "PLAYER"),
                                 msg.get("character", "raven"), msg.get("custom"))
                 player.room = room
                 room.players[player.id] = player
+                assign_team(room, player)
                 if room.host_id is None:
                     room.host_id = player.id
                 place_at_spawn(player, room)
@@ -513,6 +638,7 @@ async def handler(ws):
                 await send(player, {"type": "created" if kind == "create" else "joined",
                                     "code": room.code, "playerId": player.id,
                                     "hostId": room.host_id, "quick": quick,
+                                    "room": room.info(), "team": player.team,
                                     "started": room.started, "finished": room.finished,
                                     "players": [p.public() for p in room.players.values()]})
                 await broadcast(room, {"type": "player_joined", "player": player.public()},
@@ -547,7 +673,7 @@ async def handler(ws):
                 room = player.room
                 if not room.finished:
                     await send(player, {"type": "error",
-                                        "message": "Rematch opens after the match ends (first to 10 kills)."})
+                                        "message": "Rematch opens after the match ends (first to 10)."})
                 else:
                     room.rematch_votes.add(player.id)
                     if not await maybe_rematch(room):
@@ -555,8 +681,17 @@ async def handler(ws):
 
             elif kind == "chat":
                 text = str(msg.get("text", ""))[:200].strip()
-                if text:
-                    await broadcast(player.room, {"type": "chat", "from": player.name, "text": text})
+                channel = msg.get("channel")
+                if text and channel == "team" and player.room.mode != "ffa":
+                    payload = {"type": "chat", "from": player.name, "text": text,
+                               "channel": "team", "team": player.team}
+                    for mate in list(player.room.players.values()):
+                        if mate.team == player.team:
+                            await send(mate, payload)
+                elif text:
+                    await broadcast(player.room,
+                                    {"type": "chat", "from": player.name,
+                                     "text": text, "channel": "all"})
 
             elif kind == "ping":
                 await send(player, {"type": "pong", "t": msg.get("t"),
@@ -622,8 +757,15 @@ def process_request(connection, request):
         return http_response(200, base64.b64decode(OG_PNG_B64), "image/png")
     if path == "/health":
         body = json.dumps({"status": "ok", "game": "VOID STRIKES X",
-                           "version": "2.1.0", "rooms": len(rooms),
-                           "players": player_count(), "peakPlayers": peak_players})
+                           "version": VERSION, "season": SEASON,
+                           "rooms": len(rooms),
+                           "players": player_count(), "peakPlayers": peak_players,
+                           "leaderboard": len(leaderboard)})
+        return http_response(200, body, "application/json")
+    if path == "/leaderboard":
+        body = json.dumps({"season": SEASON, "version": VERSION,
+                           "entries": leaderboard_entries(),
+                           "note": "In-memory board \u2014 resets on server restart."})
         return http_response(200, body, "application/json")
     if path.startswith("/models/") and path.endswith((".glb", ".gltf")):
         models_dir = (ROOT / "models").resolve()

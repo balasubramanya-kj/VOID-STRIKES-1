@@ -1,4 +1,4 @@
-/* VOID STRIKES X — Three.js third-person shooter engine (v2.1 Phase 2: vehicle + loot/inventory)
+/* VOID STRIKES X — Three.js third-person shooter engine (v2.2 Phase 3: ranked + leaderboard + online squad)
    All geometry is procedural (primitives). No copyrighted assets.
    Modes: br | tdm | survival | zombie | training | multiplayer        */
 (function () {
@@ -206,6 +206,62 @@
     if (radius > 9) return { phase: 4, damage: 16, wait: 12 };
     return { phase: 5, damage: 22, wait: 10 };
   }
+
+  /* ---- VOID STRIKES X Phase 3 ranked (pure, unit-tested) ----
+     RP lives in the localStorage profile (profile.rp). Every match pays
+     placement/kills/win points minus a tier entry cost, so a poor finish
+     at a high tier loses RP; Bronze entry is free so new players climb.
+     RP is floored at 0. */
+  var RANK_SEASON = 'SEASON 1 — VOID AWAKENING';
+  var RANK_TIERS = [
+    { name: 'Bronze',      min: 0,    icon: '🥉', color: '#c47b4a', entry: 0 },
+    { name: 'Silver',      min: 500,  icon: '🥈', color: '#c9ced6', entry: 4 },
+    { name: 'Gold',        min: 1200, icon: '🥇', color: '#ffd23f', entry: 8 },
+    { name: 'Platinum',    min: 2200, icon: '💠', color: '#4dd8e6', entry: 14 },
+    { name: 'Diamond',     min: 3500, icon: '💎', color: '#6bb8ff', entry: 22 },
+    { name: 'Heroic',      min: 5200, icon: '🔥', color: '#ff6b35', entry: 32 },
+    { name: 'Grandmaster', min: 7500, icon: '👑', color: '#ff2a5f', entry: 45 }
+  ];
+  var BR_PLACEMENT_POINTS = [45, 32, 24, 16, 10, 5, 2, 0]; // #1..#8
+  function rankTier(rp) {
+    rp = Math.max(0, Math.floor(rp || 0));
+    var tier = RANK_TIERS[0], idx = 0;
+    for (var i = 0; i < RANK_TIERS.length; i++)
+      if (rp >= RANK_TIERS[i].min) { tier = RANK_TIERS[i]; idx = i; }
+    var next = RANK_TIERS[idx + 1] || null;
+    return { name: tier.name, icon: tier.icon, color: tier.color,
+             min: tier.min, entry: tier.entry, index: idx, rp: rp,
+             next: next ? { name: next.name, min: next.min,
+                            toGo: next.min - rp } : null };
+  }
+  /* result: {mode, won, kills, placement}. currentRp decides entry cost.
+     BR: placement points + 6/kill (cap 48) + 15 win bonus - entry.
+     Other modes (incl. online): 5/kill (cap 40; training cap 30)
+     + 25 win bonus - entry. Delta clamped to [-60, +90]. */
+  function rpDelta(result, currentRp) {
+    result = result || {};
+    var kills = Math.max(0, Math.floor(result.kills || 0));
+    var entry = rankTier(currentRp).entry;
+    var points;
+    if (result.mode === 'br') {
+      var place = Math.max(1, Math.min(8, Math.floor(result.placement || (result.won ? 1 : 8))));
+      points = BR_PLACEMENT_POINTS[place - 1] +
+        Math.min(48, kills * 6) + (result.won ? 15 : 0);
+    } else {
+      points = Math.min(result.mode === 'training' ? 30 : 40, kills * 5) +
+        (result.won ? 25 : 0);
+    }
+    return Math.max(-60, Math.min(90, Math.round(points - entry)));
+  }
+  function applyRp(currentRp, delta) {
+    var before = Math.max(0, Math.floor(currentRp || 0));
+    var after = Math.max(0, before + Math.round(delta || 0));
+    return { before: before, after: after, delta: after - before,
+             tierBefore: rankTier(before), tierAfter: rankTier(after) };
+  }
+  window.VSRanked = { SEASON: RANK_SEASON, TIERS: RANK_TIERS,
+    BR_PLACEMENT_POINTS: BR_PLACEMENT_POINTS,
+    tierFor: rankTier, rpDelta: rpDelta, applyRp: applyRp };
 
   /* ---- VOID STRIKES X Phase 2 pure logic (unit-tested) ---- */
   var LOOT_DEFS = {
@@ -759,7 +815,14 @@
     if (m === 'tdm') return 'Your team ' + S.teamScore + ' — ' + S.enemyScore + ' Enemy · First to 10';
     if (m === 'survival' || m === 'zombie') return 'Wave ' + S.wave + ' / 5 · Enemies left: ' + S.bots.filter(function (b) { return b.alive; }).length;
     if (m === 'training') return 'Time ' + Math.ceil(S.timeLeft) + 's · Score ' + S.score;
-    if (m === 'multiplayer') return 'Online room · First to 10 kills · Kills ' + S.kills;
+    if (m === 'multiplayer') {
+      if (S.mpMode && S.mpMode !== 'ffa') {
+        var mine = S.myTeam === 1 ? 1 : 0;
+        return (S.mpMode === 'duo' ? 'DUO 2v2' : 'SQUAD 4v4') + ' · Your team ' +
+          S.teamScores[mine] + ' — ' + S.teamScores[1 - mine] + ' Enemy · First to 10';
+      }
+      return 'Online FFA · First to 10 kills · Kills ' + S.kills;
+    }
     return '';
   }
   function updateAbilityHud() {
@@ -845,7 +908,9 @@
     });
     Object.keys(S.remotes).forEach(function (id) {
       var r = S.remotes[id]; if (!r.alive) return;
-      x.fillStyle = '#ffd23f'; x.beginPath();
+      x.fillStyle = (S.mpMode && S.mpMode !== 'ffa')
+        ? (r.team === S.myTeam ? '#5ee07a' : '#ff2a1f') : '#ffd23f';
+      x.beginPath();
       x.arc(toMap(r.mesh.position.x), toMap(r.mesh.position.z), 3.5, 0, 6.29); x.fill();
     });
     (S.vehicles || []).forEach(function (v) {
@@ -2062,7 +2127,7 @@
     });
     Object.keys(S.remotes).forEach(function (id) {
       var r = S.remotes[id];
-      if (!r.alive) return;
+      if (!r.alive || (S.mpMode !== 'ffa' && r.team != null && r.team === S.myTeam)) return;
       var h = rayVsFighter(origin, dir, w.range, r.mesh.position, r.mesh.rotation.y, !!(r.act & 1), 0);
       if (h && h.dist > camToPlayer && (!fighter || h.dist < fighter.dist))
         fighter = { remote: r, dist: h.dist, zone: h.zone, mult: h.mult, point: h.point };
@@ -2162,7 +2227,7 @@
         });
         Object.keys(S.remotes).forEach(function (id) {
           var r = S.remotes[id];
-          if (!r.alive) return;
+          if (!r.alive || (S.mpMode !== 'ffa' && r.team != null && r.team === S.myTeam)) return;
           var h = segmentVsFighter(prev, pr.pos, r.mesh.position, r.mesh.rotation.y, !!(r.act & 1));
           if (h && (!fighter || h.dist < fighter.dist))
             fighter = { remote: r, dist: h.dist, zone: h.zone, mult: h.mult, point: h.point };
@@ -2481,8 +2546,19 @@
     var mins = Math.max(0, Math.round((performance.now() - S.startedAt) / 1000));
     var coins = S.kills * 15 + (won ? 100 : 30) +
       (S.mode === 'training' ? Math.floor(S.score / 20) : 0);
+    var placement = null;
+    if (S.mode === 'br') {
+      if (won) placement = 1;
+      else {
+        var enemyTeams = {};
+        S.bots.forEach(function (b) { if (b.alive && b.teamId !== 0) enemyTeams[b.teamId] = 1; });
+        placement = Object.keys(enemyTeams).length + 1;
+      }
+    }
     var result = {
       mode: S.mode, won: won, kills: S.kills, deaths: S.deaths, coins: coins,
+      placement: placement, onlineMode: S.mpMode || null,
+      team: (S.myTeam != null ? S.myTeam : null),
       score: S.mode === 'training' ? S.score : S.kills * 100 + (won ? 300 : 0),
       accuracy: S.shots ? Math.round(S.hits / S.shots * 100) : 0,
       wave: S.wave, seconds: mins
@@ -2562,7 +2638,9 @@
       for (i = 0; i < 6; i++) spawnTarget();
       banner('TRAINING — 60 SECONDS', 2200);
     } else if (mode === 'multiplayer') {
-      banner('ONLINE MATCH — FIRST TO 10 KILLS', 2400);
+      banner(S.mpMode === 'duo' ? 'DUO 2v2 — FIRST TEAM TO 10'
+        : S.mpMode === 'squad' ? 'SQUAD 4v4 — FIRST TEAM TO 10'
+        : 'ONLINE FFA — FIRST TO 10 KILLS', 2400);
     }
   }
 
@@ -2571,6 +2649,8 @@
     var character = opts.character;
     S = {
       mode: mode, brTeam: opts.brTeam || 'solo', running: true, paused: false, ended: false,
+      mpMode: opts.mpMode || 'ffa', myTeam: (opts.myTeam != null ? opts.myTeam : null),
+      teamScores: opts.teamScores ? opts.teamScores.slice() : [0, 0],
       drop: { active: false, chute: false, vy: 0, vx: 0, vz: 0, flare: false }, reviveHold: false,
       settings: opts.settings, playerName: opts.playerName || 'PLAYER',
       mp: opts.mp || null, bots: [], remotes: {}, effects: [],
@@ -2692,9 +2772,13 @@
       new THREE.MeshBasicMaterial({ visible: false }));
     hitbox.position.y = 1.02; hitbox.userData.remoteId = r.id; mesh.add(hitbox);
     var hb = healthBarSprite(); mesh.add(hb.bg); mesh.add(hb.fg);
-    mesh.add(textSprite(r.name || 'PLAYER', '#ffd23f'));
+    var teammate = S.mpMode && S.mpMode !== 'ffa' && r.team != null && r.team === S.myTeam;
+    var enemyTeam = S.mpMode && S.mpMode !== 'ffa' && r.team != null && r.team !== S.myTeam;
+    mesh.add(textSprite((teammate ? '◆ ' : '') + (r.name || 'PLAYER'),
+      teammate ? '#5ee07a' : enemyTeam ? '#ff6b61' : '#ffd23f'));
     scene.add(mesh);
-    S.remotes[r.id] = { id: r.id, name: r.name, mesh: mesh, rig: rig, hitbox: hitbox, hb: hb,
+    S.remotes[r.id] = { id: r.id, name: r.name, team: (r.team != null ? r.team : null),
+      mesh: mesh, rig: rig, hitbox: hitbox, hb: hb,
       hp: r.hp != null ? r.hp : 100, alive: r.alive !== false, act: r.act || 0,
       recoil: 0, deadT: 0, buffer: [{ t: performance.now(), x: r.x || 0, y: r.y || 0, z: r.z || 0, ry: r.ry || 0, act: r.act || 0 }],
       target: { x: r.x || 0, y: r.y || 0, z: r.z || 0, ry: r.ry || 0 }, walkPhase: 0 };
@@ -3623,7 +3707,9 @@
              lootRoll: lootRoll, LOOT_TABLE: LOOT_TABLE, LOOT_DEFS: LOOT_DEFS,
              attachmentStats: attachmentStats, armorReduction: armorReduction,
              healAmount: healAmount, vehicleStep: vehicleStep,
-             runOverDamage: runOverDamage },
+             runOverDamage: runOverDamage,
+             ranked: window.VSRanked, rankTier: rankTier,
+             rpDelta: rpDelta, applyRp: applyRp }, 
     requestLock: function () {
       if (!isTouch()) lockPointer(); else $('lockPrompt').classList.add('hidden');
     },
@@ -3677,7 +3763,7 @@
         feed('Shot rejected: ' + esc(reason || 'invalid') +
              (rewindMs != null ? ' (rewind ' + rewindMs + 'ms)' : ''));
     },
-    remoteDeath: function (targetId, killerId, scores, myId, nameOf) {
+    remoteDeath: function (targetId, killerId, scores, myId, nameOf, roomInfo) {
       if (!S) return;
       feed('<b>' + esc(nameOf(killerId)) + '</b> ▸ ' + esc(nameOf(targetId)));
       if (scores && scores[myId]) { S.kills = scores[myId].kills; S.deaths = scores[myId].deaths; }
@@ -3690,12 +3776,36 @@
         burst(r.mesh.position.clone().setY(1.2), 0xe10600, 34);
         if (killerId === myId) { window.VSAudio.kill(); hitmarker(true); }
       }
+      if (roomInfo && roomInfo.teamScores) S.teamScores = roomInfo.teamScores.slice();
       updateHUD();
-      if (scores) {
+      if (scores && (!S.mpMode || S.mpMode === 'ffa')) {
         Object.keys(scores).forEach(function (id) {
           if (scores[id].kills >= 10 && !S.ended)
             endMatch(id === myId, id === myId ? 'You reached 10 kills first' : nameOf(id) + ' reached 10 kills first');
         });
+      }
+    },
+    setMpInfo: function (info) {
+      if (!S || !info) return;
+      if (info.mode) S.mpMode = info.mode;
+      if (info.team != null) S.myTeam = info.team;
+      if (info.teamScores) S.teamScores = info.teamScores.slice();
+      updateHUD();
+    },
+    remoteMatchOver: function (msg, myId, nameOf) {
+      if (!S || S.mode !== 'multiplayer' || S.ended) return;
+      if (msg.room && msg.room.teamScores) S.teamScores = msg.room.teamScores.slice();
+      if (msg.scores && msg.scores[myId]) {
+        S.kills = msg.scores[myId].kills; S.deaths = msg.scores[myId].deaths;
+      }
+      if (msg.winnerTeam != null) {
+        var wonTeam = msg.winnerTeam === S.myTeam;
+        endMatch(wonTeam, wonTeam
+          ? 'Your team reached 10 first — ' + S.teamScores[S.myTeam] + '–' + S.teamScores[1 - S.myTeam]
+          : 'Enemy team reached 10 first — ' + S.teamScores[S.myTeam] + '–' + S.teamScores[1 - S.myTeam]);
+      } else {
+        endMatch(msg.winnerId === myId, msg.winnerId === myId
+          ? 'You reached 10 kills first' : nameOf(msg.winnerId) + ' reached 10 kills first');
       }
     },
     remoteRespawn: function (playerId, x, y, z, hp, myId) {

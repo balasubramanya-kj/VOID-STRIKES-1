@@ -1,4 +1,4 @@
-VOID STRIKES X v2.1.0 - ONE ZIP, ONE COMMAND
+VOID STRIKES X v2.2.0 - ONE ZIP, ONE COMMAND
 =============================================
 NO MERCY. NO LIMITS. ONLY SURVIVAL.
 
@@ -42,3 +42,17 @@ BATTLE ROYALE CONTROLS:
   H horn, F exit. Phone: joystick steers, GAS/BRAKE buttons.
   Run over enemies, watch buggy HP - it smokes, burns and explodes.
 - Last team standing wins. Watch the shrinking zone.
+
+
+PHASE 3 (v2.2.0) - RANKED + LEADERBOARD + ONLINE SQUAD:
+- Every match earns RP. Climb Bronze -> Silver -> Gold -> Platinum ->
+  Diamond -> Heroic -> Grandmaster in SEASON 1 - VOID AWAKENING.
+  BR pays for placement + kills + win; other modes pay kills + win.
+  High tiers pay an entry cost, so a bad finish can lose RP.
+- Leaderboard is on the PLAY screen (top players + your rank + refresh).
+  It resets when the server restarts; your RP is saved on your device
+  and re-submits after matches (can turn off in Settings).
+- ONLINE rooms: pick FFA / DUO 2v2 / SQUAD 4v4 before CREATE ROOM.
+  Teams balance automatically, friendly fire is OFF, first team to 10
+  wins, green diamond = teammate, ALL/TEAM chat toggle in the room.
+  QUICK MATCH is always FFA.

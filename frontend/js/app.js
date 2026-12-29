@@ -1,5 +1,5 @@
 /* VOID STRIKES X — lobby, profile, character selection/customization,
-   settings, multiplayer client (v1.7 smooth-60fps) */
+   settings, multiplayer client (v2.2 ranked/leaderboard/online squad) */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -33,17 +33,19 @@
     } catch (e) { return Object.assign({}, fallback); }
   }
   var profile = load('vs1_profile', { name: 'PLAYER', xp: 0, kills: 0, matches: 0, wins: 0,
+    rp: 0, onlineMode: 'ffa',
     character: 'raven', weapon: 'ar', mode: 'br', brTeam: 'solo', coins: 600, unlocked: ['raven'], custom: {}, mastery: {} });
   var settings = load('vs1_settings', { sensitivity: 1, music: 35, sfx: 80,
     quality: 'medium', graphics: 'auto', fpsTarget: 60, resolution: 100,
     invertY: false, mute: false,
     difficulty: 'normal', gyro: 'off', gyroSens: 1, gyroInvertY: false,
     autoFire: false, showFps: true, btnSize: 100, btnOpacity: 92,
-    leftHand: false });
+    leftHand: false, submitLeaderboard: true });
   /* v1.7: old stored settings have no graphics key -> Auto (smooth) */
   if (!settings.graphics) settings.graphics = 'auto';
   if (!settings.fpsTarget) settings.fpsTarget = 60;
   if (!settings.resolution) settings.resolution = 100;
+  if (settings.submitLeaderboard == null) settings.submitLeaderboard = true;
   function saveProfile() { try { localStorage.setItem('vs1_profile', JSON.stringify(profile)); } catch (e) {} }
   function saveSettings() { try { localStorage.setItem('vs1_settings', JSON.stringify(settings)); } catch (e) {} }
   function character() { return window.VSCharacters.byId(profile.character); }
@@ -54,6 +56,9 @@
      selected GHOST/TITAN stays unlocked free; everyone gets starting coins. */
   (function migrateProfile() {
     if (typeof profile.coins !== 'number') profile.coins = 600;
+    if (typeof profile.rp !== 'number' || profile.rp < 0) profile.rp = 0;
+    profile.rp = Math.floor(profile.rp);
+    if (['ffa', 'duo', 'squad'].indexOf(profile.onlineMode) < 0) profile.onlineMode = 'ffa';
     if (!Array.isArray(profile.unlocked)) profile.unlocked = ['raven'];
     if (!profile.custom || typeof profile.custom !== 'object') profile.custom = {};
     if (!profile.mastery || typeof profile.mastery !== 'object') profile.mastery = {};
@@ -66,6 +71,7 @@
     saveProfile();
   })();
   function level() { return Math.floor(profile.xp / 500) + 1; }
+  function rank() { return window.VSRanked.tierFor(profile.rp || 0); }
   /* Per-operator mastery: real progression earned by playing matches as
      that operator (300 mastery XP per operator level). */
   function masteryFor(id) {
@@ -81,14 +87,18 @@
   /* ---------- lobby rendering ---------- */
   function renderProfile() {
     $('profileName').textContent = profile.name;
-    $('profileLevel').textContent = 'LVL ' + level() + ' · ' + character().name;
+    var rk = rank();
+    $('profileLevel').innerHTML = 'LVL ' + level() + ' · <span style="color:' + rk.color + '">' +
+      rk.icon + ' ' + rk.name.toUpperCase() + ' · ' + rk.rp + ' RP</span>';
     $('profileAvatar').textContent = (profile.name || 'P').charAt(0).toUpperCase();
     $('profileAvatar').style.background = 'linear-gradient(135deg,' + character().css + ',#111)';
     if ($('coinCount')) $('coinCount').textContent = profile.coins;
     var kd = profile.matches ? (profile.kills / Math.max(1, profile.matches)).toFixed(1) : '0.0';
     $('statsStrip').innerHTML =
       [['LEVEL', level()], ['COINS 🪙', profile.coins], ['TOTAL KILLS', profile.kills], ['MATCHES', profile.matches],
-       ['WINS', profile.wins], ['KILLS / MATCH', kd]]
+       ['WINS', profile.wins], ['KILLS / MATCH', kd],
+       [rk.icon + ' ' + rk.name.toUpperCase() + (rk.next ? ' · ' + rk.next.toGo + ' TO ' + rk.next.name.toUpperCase() : ' · MAX TIER'),
+        rk.rp + ' RP']]
       .map(function (s) { return '<div class="stat-box"><b>' + s[1] + '</b><span>' + s[0] + '</span></div>'; }).join('') +
       '<div class="stat-box"><b>' + profile.xp + ' XP</b><span>NEXT LEVEL</span>' +
       '<div class="xp-bar"><div style="width:' + ((profile.xp % 500) / 5) + '%"></div></div></div>';
@@ -270,6 +280,7 @@
     $('setBtnSize').value = settings.btnSize || 100;
     $('setBtnOpacity').value = settings.btnOpacity || 92;
     $('setLeftHand').checked = !!settings.leftHand;
+    if ($('setSubmitLeaderboard')) $('setSubmitLeaderboard').checked = settings.submitLeaderboard !== false;
     applyTouchSettings();
     var labels = function () {
       $('sensVal').textContent = '×' + Number(settings.sensitivity).toFixed(1);
@@ -370,9 +381,13 @@
     $('setLeftHand').addEventListener('change', function () {
       settings.leftHand = $('setLeftHand').checked; saveSettings(); applyTouchSettings();
     });
+    if ($('setSubmitLeaderboard')) $('setSubmitLeaderboard').addEventListener('change', function () {
+      settings.submitLeaderboard = $('setSubmitLeaderboard').checked; saveSettings();
+    });
     $('resetStatsBtn').addEventListener('click', function () {
       if (!confirm('Reset your VOID STRIKES X profile, stats and selections?')) return;
-      profile = { name: 'PLAYER', xp: 0, kills: 0, matches: 0, wins: 0,
+      profile = { name: 'PLAYER', xp: 0, kills: 0, matches: 0, wins: 0, rp: 0,
+                  onlineMode: 'ffa',
                   character: 'raven', weapon: 'ar', mode: 'br', brTeam: 'solo',
                   coins: 600, unlocked: ['raven'], custom: {}, mastery: {} };
       viewIndex = CHARACTERS.findIndex(function (c) { return c.id === 'raven'; });
@@ -395,7 +410,8 @@
     $('lobby').classList.add('hidden');
     $('gameWrap').classList.remove('hidden');
     $('touchControls').classList.toggle('hidden', !window.VSGame.isTouch());
-    var modeLabel = mode === 'br' ? 'BATTLE ROYALE — ' + (profile.brTeam || 'solo').toUpperCase() : mode === 'multiplayer' ? 'ONLINE — SQUAD ROOM' :
+    var modeLabel = mode === 'br' ? 'BATTLE ROYALE — ' + (profile.brTeam || 'solo').toUpperCase() : mode === 'multiplayer'
+      ? 'ONLINE — ' + (mp.roomMode === 'duo' ? 'DUO 2v2' : mp.roomMode === 'squad' ? 'SQUAD 4v4' : 'FFA') :
       (MODES.filter(function (m) { return m.id === mode; })[0] || {}).name;
     var opts = {
       playerName: profile.name, character: character(),
@@ -404,6 +420,9 @@
       brTeam: profile.brTeam || 'solo'
     };
     if (mode === 'multiplayer') {
+      opts.mpMode = mp.roomMode || 'ffa';
+      opts.myTeam = mp.myTeam;
+      opts.teamScores = mp.teamScores;
       var me = mp.players.get(mp.myId);
       opts.spawn = me ? [me.x, me.z] : [0, 0];
       opts.remotes = Array.from(mp.players.values()).filter(function (p) { return p.id !== mp.myId; });
@@ -429,6 +448,9 @@
       if (result.won) profile.wins++;
       profile.xp += result.kills * 25 + (result.won ? 100 : 30);
       profile.coins += result.coins || 0;
+      var rpChange = window.VSRanked.applyRp(profile.rp || 0,
+        window.VSRanked.rpDelta(result, profile.rp || 0));
+      profile.rp = rpChange.after;
       var mst = masteryFor(matchCharacterId);
       mst.matches++; mst.kills += result.kills;
       if (result.won) mst.wins++;
@@ -436,6 +458,8 @@
       if (!profile.mastery) profile.mastery = {};
       profile.mastery[matchCharacterId] = mst;
       saveProfile(); renderProfile();
+      showRpResult(rpChange, result);
+      submitLeaderboard();
     },
     onRestart: function () {
       if (currentMode === 'multiplayer') {
@@ -692,8 +716,97 @@
       .catch(function () { /* install is a bonus; never break the game */ });
   }
 
+  /* ---------- Phase 3 ranked result + leaderboard ---------- */
+  function showRpResult(change, result) {
+    var box = $('endStats'); if (!box) return;
+    var tier = change.tierAfter;
+    var el = document.createElement('div');
+    el.className = 'stat-box rp-result';
+    el.style.borderTopColor = tier.color;
+    var placeTxt = result.mode === 'br' && result.placement
+      ? ' · #' + result.placement + ' PLACEMENT' : '';
+    el.innerHTML = '<b id="rpDeltaCount">+0 RP</b><span>' + tier.icon + ' ' +
+      tier.name.toUpperCase() + placeTxt + ' · ' + window.VSRanked.SEASON + '</span>' +
+      '<div class="rp-total" id="rpTotalCount">' + change.before + ' RP</div>';
+    box.appendChild(el);
+    var deltaEl = $('rpDeltaCount'), totalEl = $('rpTotalCount');
+    var t0 = performance.now(), dur = 1100;
+    (function tick(now) {
+      var t = Math.min(1, (now - t0) / dur), ease = 1 - Math.pow(1 - t, 3);
+      var d = Math.round(change.delta * ease);
+      if (deltaEl) deltaEl.textContent = (d >= 0 ? '+' : '') + d + ' RP';
+      if (totalEl) totalEl.textContent = Math.round(change.before + change.delta * ease) + ' RP';
+      if (t < 1) requestAnimationFrame(tick);
+    })(t0);
+  }
+  function renderLeaderboard(data) {
+    var list = $('leaderboardList'); if (!list) return;
+    var entries = (data && data.entries) || [];
+    var myName = (profile.name || 'PLAYER').toUpperCase();
+    var mine = null;
+    entries.forEach(function (e) { if (String(e.name).toUpperCase() === myName) mine = e; });
+    if (!entries.length) {
+      list.innerHTML = '<li class="lb-empty">No ranked players yet — finish a match to claim #1.</li>';
+    } else {
+      list.innerHTML = entries.slice(0, 10).map(function (e) {
+        var t = window.VSRanked.tierFor(e.rp);
+        var isMe = String(e.name).toUpperCase() === myName;
+        return '<li' + (isMe ? ' class="lb-me"' : '') + '><span class="lb-rank">#' + e.rank +
+          '</span><span class="lb-name">' + escapeHtml(e.name) + (isMe ? ' (YOU)' : '') +
+          '</span><span class="lb-tier" style="color:' + t.color + '">' + t.icon + ' ' + t.name +
+          '</span><span class="lb-rp">' + e.rp + ' RP</span><span class="lb-kw">' +
+          e.kills + ' kills · ' + e.wins + ' wins</span></li>';
+      }).join('');
+    }
+    var yr = $('leaderboardYourRank');
+    if (yr) yr.textContent = mine
+      ? 'YOUR RANK #' + mine.rank + ' · ' + rank().icon + ' ' + rank().name + ' · ' + profile.rp + ' RP'
+      : 'YOUR RANK — unranked on this server · ' + rank().icon + ' ' + rank().name + ' · ' +
+        profile.rp + ' RP (finish a match to appear)';
+    var note = $('leaderboardNote');
+    if (note && data && data.note) note.textContent = data.note;
+  }
+  function fetchLeaderboard() {
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') {
+      renderLeaderboard({ entries: [] });
+      return;
+    }
+    fetch('/leaderboard?t=' + Date.now(), { cache: 'no-store' })
+      .then(function (r) { return r.json(); })
+      .then(renderLeaderboard)
+      .catch(function () {
+        var list = $('leaderboardList');
+        if (list) list.innerHTML = '<li class="lb-empty">Leaderboard server unreachable — single-player RP still saves on this device.</li>';
+      });
+  }
+  function submitLeaderboard() {
+    if (settings.submitLeaderboard === false) return;
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+    var payload = { type: 'submit_result', name: profile.name, rp: profile.rp || 0,
+                    kills: profile.kills || 0, wins: profile.wins || 0 };
+    if (mp.ws && mp.ws.readyState === 1) { mpSend(payload); return; }
+    /* brief standalone connection when not in a room */
+    try {
+      var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      var ws = new WebSocket(proto + '//' + location.host + '/ws');
+      var done = false;
+      var finish = function () { if (!done) { done = true; try { ws.close(); } catch (e) {} } };
+      ws.onopen = function () { ws.send(JSON.stringify(payload)); };
+      ws.onmessage = function (ev) {
+        try { var m = JSON.parse(ev.data); if (m.type === 'leaderboard') renderLeaderboard(m); } catch (e) {}
+        finish();
+      };
+      ws.onerror = finish;
+      setTimeout(finish, 5000);
+    } catch (e) { /* RP is already saved locally */ }
+  }
+  if ($('leaderboardRefresh')) $('leaderboardRefresh').addEventListener('click', function () {
+    window.VSAudio.unlock(); window.VSAudio.click(); fetchLeaderboard();
+  });
+
   /* ---------- multiplayer client ---------- */
-  var mp = { ws: null, code: null, myId: null, players: new Map(), rttMs: 0, pingTimer: null };
+  var mp = { ws: null, code: null, myId: null, players: new Map(), rttMs: 0, pingTimer: null,
+             roomMode: 'ffa', myTeam: null, teamScores: [0, 0], chatChannel: 'all' };
   function mpStatus(text, cls) {
     var el = $('mpStatus'); el.textContent = text;
     el.className = 'mp-status' + (cls ? ' ' + cls : '');
@@ -708,8 +821,11 @@
   }
   function renderMpPlayers() {
     $('mpPlayers').innerHTML = Array.from(mp.players.values()).map(function (p) {
+      var team = (mp.roomMode !== 'ffa' && p.team != null)
+        ? ' · <span class="team-tag team-' + p.team + '">' +
+          (p.team === mp.myTeam ? '◆ YOUR TEAM' : 'ENEMY TEAM') + '</span>' : '';
       return '<li>' + escapeHtml(p.name) + (p.id === mp.myId ? ' (YOU)' : '') +
-             ' · ' + window.VSCharacters.byId(p.character).name + '</li>';
+             ' · ' + window.VSCharacters.byId(p.character).name + team + '</li>';
     }).join('');
   }
   function escapeHtml(s) {
@@ -717,10 +833,12 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
     });
   }
-  function chatLine(from, text) {
+  function chatLine(from, text, channel) {
     var log = $('mpChatLog');
     var d = document.createElement('div');
-    d.innerHTML = '<b>' + escapeHtml(from) + ':</b> ' + escapeHtml(text);
+    if (channel === 'team') d.className = 'chat-team';
+    d.innerHTML = '<b>' + escapeHtml(from) + (channel === 'team' ? ' [TEAM]' : '') +
+      ':</b> ' + escapeHtml(text);
     log.appendChild(d); log.scrollTop = log.scrollHeight;
   }
   function connectMp(firstMessage) {
@@ -753,6 +871,10 @@
       switch (msg.type) {
         case 'created': case 'joined':
           mp.code = msg.code; mp.myId = msg.playerId;
+          if (msg.room) { mp.roomMode = msg.room.mode || 'ffa';
+            mp.teamScores = msg.room.teamScores || [0, 0]; }
+          mp.myTeam = (msg.team != null ? msg.team : null);
+          updateChatChannelBtn();
           mp.players = new Map(msg.players.map(function (p) { return [p.id, p]; }));
           $('mpRoomCode').textContent = msg.code;
           $('mpRoom').classList.remove('hidden');
@@ -762,9 +884,12 @@
                                         : '⚡ Quick Match: joined public room ' + msg.code + '!')
               : (msg.type === 'created' ? 'Room created! Send friends the INVITE LINK below (or code ' + msg.code + ').'
                                         : 'Joined room ' + msg.code + '.')) +
-            ' Press START MATCH when your squad is ready.', 'ok');
+            ' Press START MATCH when your squad is ready.' +
+            (mp.roomMode !== 'ffa' ? ' You are on ' + (mp.myTeam === 0 ? 'TEAM 1 ◆' : 'TEAM 2 ◆') +
+              ' — friendly fire is OFF, first team to 10 wins.' : ''), 'ok');
           $('mpRematchStatus').classList.add('hidden');
-          chatLine('VOID', 'Welcome to room ' + msg.code);
+          chatLine('VOID', 'Welcome to room ' + msg.code + ' (' +
+            (mp.roomMode === 'duo' ? 'DUO 2v2' : mp.roomMode === 'squad' ? 'SQUAD 4v4' : 'FFA') + ')');
           break;
         case 'player_joined':
           mp.players.set(msg.player.id, msg.player); renderMpPlayers();
@@ -800,21 +925,38 @@
           window.VSGame.remoteHit(msg.targetId, msg.shooterId, msg.hp, mp.myId, msg.damage, msg.zone);
           break;
         case 'death':
-          window.VSGame.remoteDeath(msg.targetId, msg.killerId, msg.scores, mp.myId, nameOf);
+          if (msg.room) mp.teamScores = msg.room.teamScores || mp.teamScores;
+          window.VSGame.remoteDeath(msg.targetId, msg.killerId, msg.scores, mp.myId, nameOf, msg.room);
           break;
         case 'respawn':
           window.VSGame.remoteRespawn(msg.playerId, msg.x, msg.y, msg.z, msg.hp, mp.myId);
           break;
         case 'match_started':
+          if (msg.room) { mp.roomMode = msg.room.mode || mp.roomMode;
+            mp.teamScores = msg.room.teamScores || [0, 0]; }
+          if (Array.isArray(msg.players)) {
+            var meNow = msg.players.filter(function (p) { return p.id === mp.myId; })[0];
+            if (meNow) mp.myTeam = (meNow.team != null ? meNow.team : null);
+          }
           if (Array.isArray(msg.players))
             mp.players = new Map(msg.players.map(function (p) { return [p.id, p]; }));
           renderMpPlayers();
           $('mpRematchStatus').classList.add('hidden');
-          if (msg.rematch) chatLine('VOID', '⚔ REMATCH! Scores reset — first to 10 kills again.');
+          if (msg.rematch) chatLine('VOID', '⚔ REMATCH! Scores reset, teams kept — first to 10 again.');
           startMatch('multiplayer');
           break;
-        case 'match_over':
-          chatLine('VOID', '🏆 ' + nameOf(msg.winnerId) + ' wins the match! Vote REMATCH on the end screen.');
+        case 'match_over': {
+          if (msg.room) mp.teamScores = msg.room.teamScores || mp.teamScores;
+          var overTxt = msg.winnerTeam != null
+            ? '🏆 ' + (msg.winnerTeam === mp.myTeam ? 'YOUR TEAM' : 'ENEMY TEAM') +
+              ' wins ' + mp.teamScores[msg.winnerTeam] + '–' + mp.teamScores[1 - msg.winnerTeam] + '!'
+            : '🏆 ' + nameOf(msg.winnerId) + ' wins the match!';
+          chatLine('VOID', overTxt + ' Vote REMATCH on the end screen.');
+          if (window.VSGame.remoteMatchOver) window.VSGame.remoteMatchOver(msg, mp.myId, nameOf);
+          break;
+        }
+        case 'leaderboard':
+          renderLeaderboard(msg);
           break;
         case 'rematch_status': {
           var txt = '⚔ REMATCH votes: ' + msg.votes + '/' + msg.total +
@@ -825,7 +967,7 @@
           break;
         }
         case 'chat':
-          chatLine(msg.from, msg.text);
+          chatLine(msg.from, msg.text, msg.channel);
           break;
         case 'error':
           mpStatus(msg.message, 'err');
@@ -838,9 +980,22 @@
     mpStatus('⚡ Finding a public room…');
     connectMp({ type: 'quick_join', name: profile.name, character: profile.character, custom: customFor(profile.character) });
   });
+  function renderMpModeButtons() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-mp-mode]'), function (el) {
+      el.classList.toggle('active', el.getAttribute('data-mp-mode') === profile.onlineMode);
+    });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-mp-mode]'), function (el) {
+    el.addEventListener('click', function () {
+      profile.onlineMode = el.getAttribute('data-mp-mode'); saveProfile();
+      window.VSAudio.unlock(); window.VSAudio.click(); renderMpModeButtons();
+    });
+  });
+  renderMpModeButtons();
   $('mpCreateBtn').addEventListener('click', function () {
     window.VSAudio.unlock();
-    connectMp({ type: 'create', name: profile.name, character: profile.character, custom: customFor(profile.character) });
+    connectMp({ type: 'create', mode: profile.onlineMode || 'ffa',
+      name: profile.name, character: profile.character, custom: customFor(profile.character) });
   });
   $('mpJoinBtn').addEventListener('click', function () {
     var code = $('mpCodeInput').value.trim().toUpperCase();
@@ -861,10 +1016,27 @@
     $('mpCopyBtn').textContent = 'COPIED ✓';
     setTimeout(function () { $('mpCopyBtn').textContent = 'COPY'; }, 1600);
   });
+  function updateChatChannelBtn() {
+    var btn = $('mpChatChannel'); if (!btn) return;
+    var teamRoom = mp.roomMode && mp.roomMode !== 'ffa';
+    if (!teamRoom) mp.chatChannel = 'all';
+    btn.textContent = mp.chatChannel === 'team' ? '◆ TEAM' : 'ALL';
+    btn.classList.toggle('active', mp.chatChannel === 'team');
+    btn.title = teamRoom ? 'Toggle team / all chat' : 'Team chat opens in Duo/Squad rooms';
+  }
+  if ($('mpChatChannel')) $('mpChatChannel').addEventListener('click', function () {
+    if (!mp.roomMode || mp.roomMode === 'ffa') {
+      chatLine('VOID', 'Team chat is for Duo 2v2 / Squad 4v4 rooms — this room is FFA (all chat).');
+      return;
+    }
+    mp.chatChannel = mp.chatChannel === 'team' ? 'all' : 'team';
+    updateChatChannelBtn();
+  });
+  updateChatChannelBtn();
   function sendChat() {
     var v = $('mpChatInput').value.trim();
     if (!v) return;
-    mpSend({ type: 'chat', text: v });
+    mpSend({ type: 'chat', text: v, channel: mp.chatChannel || 'all' });
     $('mpChatInput').value = '';
   }
   $('mpChatSend').addEventListener('click', sendChat);
@@ -1378,7 +1550,7 @@
     window.VSAudio.unlock(); window.VSAudio.setSettings(settings);
   }, { once: true });
   window.VSAudio.setSettings(settings);
-  renderCards(); renderProfile(); bindSettings(); drawMapPreview(); animateBg();
+  renderCards(); renderProfile(); bindSettings(); drawMapPreview(); animateBg(); fetchLeaderboard();
 
   /* App shortcuts: ?go=modes|multiplayer|characters opens that panel. */
   (function () {

@@ -26,7 +26,7 @@
 <meta name="twitter:title" content="VOID STRIKES X — No Mercy. No Limits. Only Survival.">
 <meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 8 operators. Play instantly — no download.">
 <meta name="twitter:image" content="https://void-strikes-1.onrender.com/og.png">
-<link rel="stylesheet" href="css/style.css?v=2.1.0">
+<link rel="stylesheet" href="css/style.css?v=2.2.0">
 <script>
 /* Register the service worker IMMEDIATELY (not on window load) so Chrome
    Android sees an active worker with a fetch handler as early as possible
@@ -75,7 +75,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
       <div class="avatar" id="profileAvatar">V</div>
       <div class="profile-meta">
         <div class="profile-name" id="profileName">PLAYER</div>
-        <div class="profile-level" id="profileLevel">LVL 1</div>
+        <div class="profile-level" id="profileLevel">LVL 1 · 🥉 BRONZE · 0 RP</div>
       </div>
     </div>
   </header>
@@ -107,6 +107,25 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         <button type="button" data-br-team="squad">SQUAD</button>
       </div>
       <div class="mode-grid" id="modeGrid"></div>
+
+      <h2 class="section-title">🏆 RANKED LEADERBOARD</h2>
+      <div class="leaderboard-box">
+        <div class="lb-head">
+          <div>
+            <div class="lb-season">SEASON 1 — VOID AWAKENING</div>
+            <div class="lb-sub">🥉 Bronze 0 · 🥈 Silver 500 · 🥇 Gold 1200 · 💠 Platinum 2200 ·
+              💎 Diamond 3500 · 🔥 Heroic 5200 · 👑 Grandmaster 7500 RP</div>
+          </div>
+          <button id="leaderboardRefresh" class="btn-mini" type="button">↻ REFRESH</button>
+        </div>
+        <div id="leaderboardYourRank" class="lb-your-rank">YOUR RANK — loading…</div>
+        <ol id="leaderboardList" class="leaderboard-list">
+          <li class="lb-empty">Loading ranked players…</li>
+        </ol>
+        <p class="lb-note" id="leaderboardNote">In-memory board — resets on server restart.
+          Your RP itself is saved on this device and re-submits after every match
+          (turn off in Settings).</p>
+      </div>
 
       <h2 class="section-title">BATTLE MAP</h2>
       <div class="map-card">
@@ -195,8 +214,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     <!-- Online multiplayer -->
     <section id="panel-multiplayer" class="panel">
       <h2 class="section-title">ONLINE — SQUAD ROOMS</h2>
-      <p class="panel-sub">Tap QUICK MATCH to jump into a public room instantly, create your own room and
-         send friends an invite link, or join with a code. 2–8 players; hits are validated by the server.</p>
+      <p class="panel-sub">Tap QUICK MATCH to jump into a public FFA room instantly, or pick a room type and
+         create your own: FFA (8 players), DUO 2v2 or SQUAD 4v4 — teams are balanced automatically,
+         friendly fire is off, first team to 10 wins. Send friends an invite link, or join with a code.
+         Hits are validated by the server.</p>
       <div class="online-pill hidden">● <span class="online-count">0 PLAYERS ONLINE NOW</span></div>
       <div class="share-row mp-share">
           <button class="btn-ghost share-btn" data-share="copy">🔗 COPY GAME LINK</button>
@@ -206,6 +227,12 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
       <div class="mp-box">
         <div class="mp-row">
           <button id="mpQuickBtn" class="btn-primary quick-match">⚡ QUICK MATCH</button>
+        </div>
+        <div class="br-team-row mp-mode-row" role="group" aria-label="Online room type">
+          <span>ROOM TYPE</span>
+          <button type="button" data-mp-mode="ffa">FFA · 8</button>
+          <button type="button" data-mp-mode="duo">DUO 2v2</button>
+          <button type="button" data-mp-mode="squad">SQUAD 4v4</button>
         </div>
         <div class="mp-row">
           <button id="mpCreateBtn" class="btn-ghost">CREATE ROOM</button>
@@ -230,6 +257,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
           <div class="mp-chat">
             <div id="mpChatLog" class="mp-chat-log"></div>
             <div class="mp-row">
+              <button id="mpChatChannel" class="btn-mini chat-channel" type="button" title="Toggle team / all chat">ALL</button>
               <input id="mpChatInput" maxlength="200" placeholder="Message your squad…">
               <button id="mpChatSend" class="btn-mini">SEND</button>
             </div>
@@ -302,6 +330,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
           <input type="range" id="setBtnOpacity" min="30" max="100" step="5">
         </label>
         <label class="check"><input type="checkbox" id="setLeftHand"> Left-hand mode (joystick right, buttons left)</label>
+        <label class="check"><input type="checkbox" id="setSubmitLeaderboard"> Submit my RP to the ranked leaderboard after matches (name, RP, kills, wins)</label>
         <label class="check"><input type="checkbox" id="setMute"> Mute all sound</label>
         <button class="btn-ghost install-btn" type="button">📱 INSTALL VOID STRIKES X APP</button>
         <p class="install-note">Install on your phone home screen — full-screen app, same game, works offline for single-player modes.</p>
@@ -322,12 +351,17 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
            Red barrels explode; green/orange pickups heal / refill ammo + grenade; HP regens after 5s out of fire (single-player).
            Shooting: AR/SMG hitscan with range falloff, sniper is a real projectile with travel time + drop,
            recoil follows a learnable spray pattern, spread blooms while firing/moving/jumping and tightens in ADS/crouch.
-           Online shots are lag-compensated (server rewind, capped 250ms) — ping shows top-left in online matches.</p>
+           Online shots are lag-compensated (server rewind, capped 250ms) — ping shows top-left in online matches.<br>
+           <b>Phase 3 ranked:</b> every match earns RP (BR placement + kills + win; other modes kills + win)
+           minus your tier entry cost — a poor finish at a high tier loses RP. Climb Bronze → Grandmaster
+           in SEASON 1 — VOID AWAKENING and check the leaderboard on the PLAY screen.
+           Online rooms can be FFA, DUO 2v2 or SQUAD 4v4 (◆ green = teammate, no friendly fire,
+           team chat toggle in the room).</p>
       </div>
     </section>
   </main>
 
-  <footer>VOID STRIKES X · v2.1.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+  <footer>VOID STRIKES X · v2.2.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
 </div>
 
 <!-- ===== Install instructions (iOS / no install prompt) ===== -->
@@ -448,10 +482,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
-<script src="js/audio.js?v=2.1.0"></script>
-<script src="js/characters.js?v=2.1.0"></script>
-<script src="js/game.js?v=2.1.0"></script>
-<script src="js/app.js?v=2.1.0"></script>
+<script src="js/audio.js?v=2.2.0"></script>
+<script src="js/characters.js?v=2.2.0"></script>
+<script src="js/game.js?v=2.2.0"></script>
+<script src="js/app.js?v=2.2.0"></script>
 <!-- Optional GLB preview hook: if models/<operator-id>.glb exists on the
      server it is loaded for the selection preview; otherwise the original
      procedural model is used. Failure here never breaks the game. -->

@@ -148,4 +148,39 @@ assert(T.runOverDamage(4) === 0 && T.runOverDamage(10) > 40 &&
        T.runOverDamage(24) <= 95 && T.runOverDamage(-12) > 40);
 console.log('PASS vehicle physics (accel/brake/reverse/steer/handbrake/run-over)');
 
-console.log('\nALL SHOOTING + PHASE 2 LOGIC TESTS PASSED');
+// --- Phase 3 ranked tiers + RP math ---
+const R = T.ranked;
+assert(R && R.SEASON === 'SEASON 1 — VOID AWAKENING');
+assert.deepStrictEqual(R.TIERS.map(t => [t.name, t.min]),
+  [['Bronze',0],['Silver',500],['Gold',1200],['Platinum',2200],
+   ['Diamond',3500],['Heroic',5200],['Grandmaster',7500]]);
+assert(T.rankTier(0).name === 'Bronze' && T.rankTier(499).name === 'Bronze');
+assert(T.rankTier(500).name === 'Silver' && T.rankTier(1199).name === 'Silver');
+assert(T.rankTier(1200).name === 'Gold' && T.rankTier(2200).name === 'Platinum');
+assert(T.rankTier(3500).name === 'Diamond' && T.rankTier(5200).name === 'Heroic');
+assert(T.rankTier(7500).name === 'Grandmaster' && T.rankTier(99999).next === null);
+assert(T.rankTier(400).next.name === 'Silver' && T.rankTier(400).next.toGo === 100);
+assert(R.TIERS.every(t => t.icon && t.color), 'every tier has icon + color');
+// BR: placement + kills + win, minus tier entry cost
+assert.strictEqual(T.rpDelta({mode:'br', won:true, placement:1, kills:5}, 0), 45 + 30 + 15);
+assert.strictEqual(T.rpDelta({mode:'br', won:false, placement:8, kills:0}, 0), 0);
+assert.strictEqual(T.rpDelta({mode:'br', won:false, placement:3, kills:2}, 1300), 24 + 12 - 8);
+// poor finish at high tier loses RP; a win still gains
+assert(T.rpDelta({mode:'br', won:false, placement:8, kills:0}, 8000) === -45);
+assert(T.rpDelta({mode:'br', won:false, placement:6, kills:1}, 4000) < 0);
+assert(T.rpDelta({mode:'br', won:true, placement:1, kills:3}, 8000) > 0);
+// other modes incl. online: kills + win - entry; loss at high tier can lose
+assert.strictEqual(T.rpDelta({mode:'multiplayer', won:true, kills:10}, 0), 40 + 25);
+assert.strictEqual(T.rpDelta({mode:'tdm', won:false, kills:2}, 600), 10 - 4);
+assert(T.rpDelta({mode:'multiplayer', won:false, kills:1}, 6000) === 5 - 32);
+assert.strictEqual(T.rpDelta({mode:'training', won:true, kills:99}, 0), 30 + 25, 'training kill cap');
+// floor at 0 + delta clamp
+let applied = T.applyRp(10, -45);
+assert(applied.after === 0 && applied.delta === -10, 'RP floored at 0');
+applied = T.applyRp(490, 30);
+assert(applied.after === 520 && applied.tierBefore.name === 'Bronze' &&
+       applied.tierAfter.name === 'Silver', 'tier-up across boundary');
+assert(T.rpDelta({mode:'br', won:true, placement:1, kills:99}, 0) <= 90, 'delta clamped');
+console.log('PASS ranked tiers / RP formula / high-tier loss / floor');
+
+console.log('\nALL SHOOTING + PHASE 2 + PHASE 3 LOGIC TESTS PASSED');

@@ -568,3 +568,29 @@ body.left-hand #touchControls .tbtn.heal{left:auto;right:calc(14px + env(safe-ar
   #touchControls .tbtn.bag{top:38%}
   #touchControls .tbtn.heal{top:56%}
 }
+
+/* ---------- Phase 3 ranked / leaderboard / online squad ---------- */
+.leaderboard-box{background:rgba(16,16,19,.92);border:1px solid var(--line);border-top:3px solid var(--red);padding:20px 22px;margin:0 0 8px}
+.lb-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.lb-season{font-weight:900;font-style:italic;letter-spacing:2px;font-size:18px;color:#fff}
+.lb-sub{color:var(--muted);font-size:12px;letter-spacing:1px;margin-top:4px;line-height:1.6}
+.lb-your-rank{margin:14px 0 8px;font-weight:900;letter-spacing:1px;color:#ffd23f}
+.leaderboard-list{list-style:none;margin:0;padding:0}
+.leaderboard-list li{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:9px 12px;background:var(--panel2);border-left:3px solid var(--line);margin:6px 0;font-weight:700}
+.leaderboard-list li.lb-me{border-left-color:#5ee07a;background:rgba(30,60,36,.55)}
+.leaderboard-list li.lb-empty{color:var(--muted);font-weight:600}
+.lb-rank{color:var(--red2);font-weight:900;min-width:38px}
+.lb-name{letter-spacing:1px}
+.lb-tier{font-size:12px;letter-spacing:1px}
+.lb-rp{margin-left:auto;font-weight:900}
+.lb-kw{color:var(--muted);font-size:12px;letter-spacing:1px}
+.lb-note{color:var(--muted);font-size:12px;line-height:1.6;margin:12px 0 0}
+.mp-mode-row{margin:14px 0 4px}
+.team-tag{font-size:11px;letter-spacing:1px;font-weight:900}
+.team-tag.team-0{color:#5ee07a}
+.team-tag.team-1{color:#ff6b61}
+.chat-channel.active{background:#14532d;color:#b7f4c7;border-color:#5ee07a}
+.mp-chat-log .chat-team{color:#b7f4c7}
+.mp-chat-log .chat-team b{color:#5ee07a}
+.rp-result .rp-total{color:var(--muted);font-size:13px;font-weight:800;letter-spacing:1px;margin-top:4px}
+@media (max-width:720px){.lb-rp{margin-left:0}.leaderboard-box{padding:16px}}

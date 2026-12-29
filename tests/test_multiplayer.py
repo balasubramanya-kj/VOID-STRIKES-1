@@ -33,6 +33,7 @@ async def main():
     with urllib.request.urlopen(BASE + "/health", timeout=5) as r:
         health = json.loads(r.read())
         assert r.status == 200 and health["status"] == "ok", health
+        assert health["version"] == "2.2.0", health
         print("PASS /health:", health)
     with urllib.request.urlopen(BASE + "/", timeout=5) as r:
         html = r.read().decode()
@@ -202,7 +203,118 @@ async def main():
             await recv_type(a, {"hit"})
             print("PASS thin-wall penetration at 55% damage:", hit["damage"])
 
-    print("\nALL MULTIPLAYER TESTS PASSED")
+    # --- Phase 3 leaderboard: standalone submit (no room), clamping ---
+    async with websockets.connect(WS) as lb:
+        await lb.send(json.dumps({"type": "submit_result", "name": "<b>HACK</b>X",
+                                  "rp": 999999, "kills": -5, "wins": 999999}))
+        ack = await recv_type(lb, {"leaderboard"})
+        top = ack["entries"][0]
+        assert "<" not in top["name"] and ">" not in top["name"], top
+        assert top["rp"] == 15000 and top["kills"] == 0 and top["wins"] == 10000, top
+        assert ack["yourRank"] == 1 and "SEASON 1" in ack["season"], ack
+        print("PASS leaderboard standalone submit + sanitize/clamp:", top)
+        # a lower re-submit never lowers the season-best entry
+        await lb.send(json.dumps({"type": "submit_result", "name": top["name"],
+                                  "rp": 10, "kills": 7, "wins": 1}))
+        ack = await recv_type(lb, {"leaderboard"})
+        assert ack["entries"][0]["rp"] == 15000, ack
+        print("PASS leaderboard keeps season-best RP")
+    with urllib.request.urlopen(BASE + "/leaderboard", timeout=5) as r:
+        board = json.loads(r.read())
+        assert r.status == 200 and board["entries"] and "restart" in board["note"], board
+        print("PASS GET /leaderboard:", board["entries"][0], "|", board["note"])
+    # rate limit: 6th submit on one connection is rejected
+    async with websockets.connect(WS) as rl:
+        last = None
+        for i in range(6):
+            await rl.send(json.dumps({"type": "submit_result", "name": f"RATE{i}",
+                                      "rp": 1, "kills": 0, "wins": 0}))
+            last = await recv_type(rl, {"leaderboard", "error"})
+        assert last["type"] == "error" and "rate limit" in last["message"], last
+        print("PASS leaderboard submit rate limit")
+
+    # --- Phase 3 online squad: duo 2v2 balanced teams, no friendly fire ---
+    async with websockets.connect(WS) as t1, websockets.connect(WS) as t2, \
+            websockets.connect(WS) as t3, websockets.connect(WS) as t4:
+        await t1.send(json.dumps({"type": "create", "mode": "duo", "name": "T1",
+                                  "character": "raven"}))
+        created = await recv_type(t1, {"created"})
+        duo_code = created["code"]
+        assert created["room"]["mode"] == "duo" and created["room"]["maxPlayers"] == 4, created
+        assert created["team"] == 0, created
+        # Quick Match must NOT join the open duo room (FFA only)
+        async with websockets.connect(WS) as qm:
+            await qm.send(json.dumps({"type": "quick_join", "name": "QUICK",
+                                      "character": "nova"}))
+            q = await recv_type(qm, {"joined", "created"})
+            assert q["code"] != duo_code and q["room"]["mode"] == "ffa", q
+            print("PASS quick match stays FFA (skips duo room)")
+        teams = {}
+        for ws, nm in ((t2, "T2"), (t3, "T3"), (t4, "T4")):
+            await ws.send(json.dumps({"type": "join", "code": duo_code, "name": nm,
+                                      "character": "raven"}))
+            j = await recv_type(ws, {"joined"})
+            teams[nm] = j["team"]
+        assert teams == {"T2": 1, "T3": 0, "T4": 1}, teams  # balanced 2v2
+        print("PASS duo balanced team assignment:", teams)
+        # 5th player: duo room is full at 4
+        async with websockets.connect(WS) as t5:
+            await t5.send(json.dumps({"type": "join", "code": duo_code, "name": "T5",
+                                      "character": "raven"}))
+            err = await recv_type(t5, {"error", "joined"})
+            assert err["type"] == "error" and "full" in err["message"], err
+            print("PASS duo room capacity 4:", err["message"])
+        ids = {}
+        # start, then learn ids from match_started
+        await t1.send(json.dumps({"type": "start"}))
+        started = await recv_type(t1, {"match_started"})
+        for pl in started["players"]:
+            ids[pl["name"]] = pl["id"]
+            assert pl["team"] in (0, 1), pl
+        assert started["room"]["teamScores"] == [0, 0], started
+        for ws in (t2, t3, t4):
+            await recv_type(ws, {"match_started"})
+        print("PASS duo match_started with teams + teamScores")
+        # everyone close together; T1 shoots teammate T3 -> blocked
+        for ws, x in ((t1, 0), (t2, 4), (t3, 2), (t4, 6)):
+            await ws.send(json.dumps({"type": "state", "x": x, "y": 0, "z": 0, "ry": 0}))
+        await asyncio.sleep(0.2)
+        await t1.send(json.dumps({"type": "shoot", "targetId": ids["T3"],
+                                  "weapon": "sniper"}))
+        rej = await recv_type(t1, {"shot_rejected", "hit"})
+        assert rej["type"] == "shot_rejected" and "friendly" in rej["reason"], rej
+        print("PASS friendly fire blocked server-side:", rej["reason"])
+        # T1 shoots enemy T2 twice (85 + 85) -> death, team score 1-0
+        await t1.send(json.dumps({"type": "shoot", "targetId": ids["T2"],
+                                  "weapon": "sniper"}))
+        hit = await recv_type(t2, {"hit"})
+        assert hit["hp"] == 15, hit
+        await asyncio.sleep(1.15)  # sniper cooldown
+        await t1.send(json.dumps({"type": "shoot", "targetId": ids["T2"],
+                                  "weapon": "sniper"}))
+        death = await recv_type(t1, {"death"})
+        assert death["targetId"] == ids["T2"], death
+        assert death["room"]["teamScores"] == [1, 0], death
+        print("PASS team score increments on enemy kill:", death["room"]["teamScores"])
+        # team chat reaches teammate T3 only, not enemy T2
+        await t1.send(json.dumps({"type": "chat", "text": "push B",
+                                  "channel": "team"}))
+        chat = await recv_type(t3, {"chat"})
+        assert chat["channel"] == "team" and chat["text"] == "push B", chat
+        try:
+            leaked = await recv_type(t2, {"chat"}, timeout=0.7)
+            raise AssertionError(f"team chat leaked to enemy: {leaked}")
+        except asyncio.TimeoutError:
+            pass
+        print("PASS team chat routed to teammates only")
+        # all chat still reaches everyone
+        await t1.send(json.dumps({"type": "chat", "text": "gg all",
+                                  "channel": "all"}))
+        chat = await recv_type(t2, {"chat"})
+        assert chat["channel"] == "all" and chat["text"] == "gg all", chat
+        print("PASS all chat reaches enemy team")
+
+    print("\nALL MULTIPLAYER + PHASE 3 TESTS PASSED")
 
 
 if __name__ == "__main__":
