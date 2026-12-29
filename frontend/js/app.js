@@ -1,5 +1,5 @@
 /* VOID STRIKES X — lobby, profile, character selection/customization,
-   settings, multiplayer client (v2.5 Smooth+HD+Polish + Battle Pass) */
+   settings, multiplayer client (v2.6 Clan/Friends, Spectator/Killcam, Gun Game) */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -13,8 +13,10 @@
       desc: 'Alone against growing waves of enemy bots. Clear all 5 waves to win. +30 HP between waves.' },
     { id: 'zombie', icon: '☣️', name: 'ZOMBIE APOCALYPSE', players: 'SURVIVAL',
       desc: 'Fast melee zombies swarm you in the toxic dark. Keep moving, aim for the head, survive 5 waves.' },
-    { id: 'training', icon: '🎯', name: 'TRAINING GROUND', players: 'PRACTICE',
-      desc: '60 seconds, moving targets, zero damage to you. Sharpen your aim and chase a high score.' }
+    { id: 'gungame', icon: '🔫', name: 'GUN GAME', players: '1 VS 7 BOTS',
+      desc: 'Every kill advances your weapon: SMG → Shotgun → AR → DMR → Sniper. Clear all 5 first to win. Bots race you.' },
+    { id: 'training', icon: '🎯', name: 'AIM TRAINER', players: 'PRACTICE',
+      desc: '60 seconds, moving targets, zero damage to you. Damage/headshot/range/streak scoring with an S–E aim grade.' }
   ];
   var CHARACTERS = window.VSCharacters.CHARACTERS;
   var WEAPON_INFO = [
@@ -85,10 +87,14 @@
         profile.unlocked.indexOf(profile.character) < 0) profile.character = 'raven';
     if (window.VSMissions) window.VSMissions.ensure(profile);
     if (window.VSBattlePass) window.VSBattlePass.ensure(profile);
+    if (window.VSClan) window.VSClan.ensure(profile);
     saveProfile();
   })();
   function level() { return Math.floor(profile.xp / 500) + 1; }
   function rank() { return window.VSRanked.tierFor(profile.rp || 0); }
+  function displayName() {
+    return window.VSClan ? window.VSClan.displayName(profile) : profile.name;
+  }
   /* Per-operator mastery: real progression earned by playing matches as
      that operator (300 mastery XP per operator level). */
   function masteryFor(id) {
@@ -103,7 +109,10 @@
 
   /* ---------- lobby rendering ---------- */
   function renderProfile() {
-    $('profileName').textContent = profile.name;
+    $('profileName').innerHTML = (window.VSClan && window.VSClan.ensure(profile).tag
+      ? '<span style="color:' + window.VSClan.ensure(profile).color + '">[' +
+        escapeHtml(window.VSClan.ensure(profile).tag) + ']</span> ' : '') +
+      escapeHtml(profile.name);
     var rk = rank();
     var passTitle = profile.pass && profile.pass.title;
     $('profileLevel').innerHTML = 'LVL ' + level() + ' · <span style="color:' + rk.color + '">' +
@@ -482,8 +491,9 @@
       saveProfile(); $('setName').value = profile.name;
       if (window.VSMissions) window.VSMissions.ensure(profile);
       if (window.VSBattlePass) window.VSBattlePass.ensure(profile);
+      if (window.VSClan) window.VSClan.ensure(profile);
       saveProfile();
-      renderCards(); renderProfile(); renderCharacterScreen(); renderMissions(); renderBattlePass();
+      renderCards(); renderProfile(); renderCharacterScreen(); renderMissions(); renderBattlePass(); renderClan();
     });
   }
 
@@ -505,7 +515,7 @@
       ? 'ONLINE — ' + (mp.roomMode === 'duo' ? 'DUO 2v2' : mp.roomMode === 'squad' ? 'SQUAD 4v4' : 'FFA') :
       (MODES.filter(function (m) { return m.id === mode; })[0] || {}).name;
     var opts = {
-      playerName: profile.name, character: character(),
+      playerName: displayName(), clanColor: window.VSClan ? window.VSClan.ensure(profile).color : '#ffffff', character: character(),
       customization: customFor(profile.character),
       startWeapon: profile.weapon, settings: settings, modeLabel: modeLabel,
       brTeam: profile.brTeam || 'solo'
@@ -554,8 +564,20 @@
         ? window.VSBattlePass.addXp(profile,
             window.VSBattlePass.matchXp(result) + missionsDone.length * 15)
         : null;
-      saveProfile(); renderProfile(); renderMissions(); renderBattlePass();
+      var clanGain = window.VSClan ? window.VSClan.applyResult(profile, result) : null;
+      saveProfile(); renderProfile(); renderMissions(); renderBattlePass(); renderClan(); renderClan();
       showRpResult(rpChange, result);
+      if (clanGain && clanGain.gained) {
+        var cbox = $('endStats');
+        if (cbox) {
+          var cel = document.createElement('div');
+          cel.className = 'stat-box mission-done';
+          cel.innerHTML = '<b>🛡 +' + clanGain.gained + ' CLAN XP</b><span>' +
+            escapeHtml(displayName()) + ' · Clan Lv ' + clanGain.level.level +
+            (clanGain.leveledUp ? ' · LEVEL UP!' : '') + '</span>';
+          cbox.appendChild(cel);
+        }
+      }
       if (missionsDone.length) {
         var mbox = $('endStats');
         if (mbox) {
@@ -597,7 +619,7 @@
     onQuit: function () {
       $('gameWrap').classList.add('hidden');
       $('lobby').classList.remove('hidden');
-      bgRunning = true; animateBg(); renderProfile(); renderMissions(); renderBattlePass();
+      bgRunning = true; animateBg(); renderProfile(); renderMissions(); renderBattlePass(); renderClan();
     }
   });
 
@@ -927,7 +949,7 @@
         var scope = btn.getAttribute('data-claim-scope');
         var pg = window.VSBattlePass
           ? window.VSBattlePass.addXp(profile, scope === 'weekly' ? 60 : 25) : null;
-        saveProfile(); renderProfile(); renderMissions(); renderBattlePass();
+        saveProfile(); renderProfile(); renderMissions(); renderBattlePass(); renderClan();
         window.VSAudio.unlock(); window.VSAudio.uiConfirm();
         var msg = $('missionMsg');
         if (msg) msg.textContent = '🎁 Claimed ' + reward.name + ' — +🪙' +
@@ -939,6 +961,77 @@
       };
     });
   }
+
+  /* ---------- Phase 7 clan / friends lite (device-local) ---------- */
+  function renderClan() {
+    if (!window.VSClan || !$('clanTitle')) return;
+    var clan = window.VSClan.ensure(profile);
+    var lvl = window.VSClan.levelFor(clan.xp);
+    $('clanTitle').innerHTML = clan.tag || clan.name
+      ? '<span style="color:' + clan.color + '">[' + escapeHtml(clan.tag || 'VOID') +
+        ']</span> ' + escapeHtml(clan.name || 'VOID CLAN')
+      : 'NO CLAN YET';
+    $('clanLevelLabel').textContent = clan.tag || clan.name ? '🛡 CLAN LV ' + lvl.level : '';
+    $('clanXpLabel').textContent = clan.xp + ' CLAN XP';
+    $('clanFill').style.width = lvl.pct + '%';
+    $('clanFill').style.background = clan.color;
+    $('clanNextLabel').textContent = lvl.nextNeed
+      ? lvl.intoLevel + ' / ' + lvl.nextNeed + ' to Lv ' + (lvl.level + 1) : 'MAX LEVEL';
+    if (document.activeElement !== $('clanTagInput')) $('clanTagInput').value = clan.tag;
+    if (document.activeElement !== $('clanNameInput')) $('clanNameInput').value = clan.name;
+    var sel = $('clanColorInput');
+    if (sel && !sel.children.length) {
+      sel.innerHTML = window.VSClan.COLORS.map(function (c) {
+        return '<option value="' + c + '" style="color:' + c + '">■ ' + c + '</option>';
+      }).join('');
+    }
+    if (sel) sel.value = clan.color;
+    $('myFriendCode').value = window.VSClan.friendCodeFor(profile.name);
+    var list = $('friendList');
+    list.innerHTML = profile.friends.length ? profile.friends.map(function (f) {
+      return '<li>' + (f.tag ? '<span style="color:' + clan.color + '">[' +
+        escapeHtml(f.tag) + ']</span> ' : '') + escapeHtml(f.name) +
+        ' <span class="friend-code">' + escapeHtml(f.code) + '</span>' +
+        '<button type="button" data-friend-remove="' + escapeHtml(f.code) + '">REMOVE</button></li>';
+    }).join('') : '<li class="friend-empty">No friends yet — add a name or VOID- code above.</li>';
+    Array.prototype.forEach.call(list.querySelectorAll('[data-friend-remove]'), function (el) {
+      el.addEventListener('click', function () {
+        window.VSClan.removeFriend(profile, el.getAttribute('data-friend-remove'));
+        saveProfile(); renderClan();
+        $('clanMsg').textContent = 'Friend removed (this device only).';
+      });
+    });
+  }
+  if ($('clanSaveBtn')) $('clanSaveBtn').addEventListener('click', function () {
+    var clan = window.VSClan.ensure(profile);
+    clan.tag = window.VSClan.cleanTag($('clanTagInput').value);
+    clan.name = window.VSClan.cleanName($('clanNameInput').value);
+    clan.color = $('clanColorInput').value;
+    window.VSClan.ensure(profile);
+    saveProfile(); renderProfile(); renderClan(); submitLeaderboard();
+    window.VSAudio.unlock(); window.VSAudio.uiConfirm();
+    $('clanMsg').textContent = clan.tag
+      ? '🛡 Clan saved: ' + displayName() + ' — tag now shows in lobby, nameplate + leaderboard.'
+      : 'Clan cleared. Add a tag (1–5 letters/numbers) to show it in game.';
+  });
+  if ($('friendAddBtn')) $('friendAddBtn').addEventListener('click', function () {
+    var friend = window.VSClan.addFriend(profile, $('friendInput').value);
+    if (!friend) {
+      $('clanMsg').textContent = 'Enter a friend name, [TAG] name, or VOID-XXXXX code.';
+      return;
+    }
+    $('friendInput').value = '';
+    saveProfile(); renderClan();
+    window.VSAudio.unlock(); window.VSAudio.uiConfirm();
+    $('clanMsg').textContent = '👥 Friend saved on this device: ' + friend.name +
+      ' (' + friend.code + '). Invite them with the game link + room code.';
+  });
+  if ($('friendInput')) $('friendInput').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('friendAddBtn').click();
+  });
+  if ($('copyFriendCodeBtn')) $('copyFriendCodeBtn').addEventListener('click', function () {
+    copyText(window.VSClan.friendCodeFor(profile.name), $('copyFriendCodeBtn'), 'COPIED ✓');
+  });
 
   /* ---------- Phase 3 ranked result + leaderboard ---------- */
   function showRpResult(change, result) {
@@ -976,7 +1069,10 @@
         var t = window.VSRanked.tierFor(e.rp);
         var isMe = String(e.name).toUpperCase() === myName;
         return '<li' + (isMe ? ' class="lb-me"' : '') + '><span class="lb-rank">#' + e.rank +
-          '</span><span class="lb-name">' + escapeHtml(e.name) + (isMe ? ' (YOU)' : '') +
+          '</span>' + (e.clanTag ? '<span class="lb-clan" style="color:' +
+            escapeHtml(e.clanColor || '#ff2a1f') + '">[' + escapeHtml(e.clanTag) + ']</span>' : '') +
+          '<span class="lb-name">' + escapeHtml(e.name) + (isMe ? ' (YOU)' : '') +
+          (e.clanLevel ? ' · 🛡Lv' + e.clanLevel : '') +
           '</span><span class="lb-tier" style="color:' + t.color + '">' + t.icon + ' ' + t.name +
           '</span><span class="lb-rp">' + e.rp + ' RP</span><span class="lb-kw">' +
           e.kills + ' kills · ' + e.wins + ' wins</span></li>';
@@ -1006,8 +1102,12 @@
   function submitLeaderboard() {
     if (settings.submitLeaderboard === false) return;
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+    var clanNow = window.VSClan ? window.VSClan.ensure(profile) : {};
     var payload = { type: 'submit_result', name: profile.name, rp: profile.rp || 0,
-                    kills: profile.kills || 0, wins: profile.wins || 0 };
+                    kills: profile.kills || 0, wins: profile.wins || 0,
+                    clanTag: clanNow.tag || '', clanName: clanNow.name || '',
+                    clanColor: clanNow.color || '#ff2a1f',
+                    clanLevel: window.VSClan ? window.VSClan.levelFor(clanNow.xp).level : 1 };
     if (mp.ws && mp.ws.readyState === 1) { mpSend(payload); return; }
     /* brief standalone connection when not in a room */
     try {
@@ -1039,7 +1139,7 @@
     if (mp.ws && mp.ws.readyState === 1) mp.ws.send(JSON.stringify(obj));
   }
   function nameOf(id) {
-    if (id === mp.myId) return profile.name;
+    if (id === mp.myId) return displayName();
     var p = mp.players.get(id);
     return p ? p.name : 'PLAYER';
   }
@@ -1202,7 +1302,7 @@
   $('mpQuickBtn').addEventListener('click', function () {
     window.VSAudio.unlock(); window.VSAudio.click();
     mpStatus('⚡ Finding a public room…');
-    connectMp({ type: 'quick_join', name: profile.name, character: profile.character, custom: customFor(profile.character) });
+    connectMp({ type: 'quick_join', name: displayName(), character: profile.character, custom: customFor(profile.character) });
   });
   function renderMpModeButtons() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-mp-mode]'), function (el) {
@@ -1219,12 +1319,12 @@
   $('mpCreateBtn').addEventListener('click', function () {
     window.VSAudio.unlock();
     connectMp({ type: 'create', mode: profile.onlineMode || 'ffa',
-      name: profile.name, character: profile.character, custom: customFor(profile.character) });
+      name: displayName(), character: profile.character, custom: customFor(profile.character) });
   });
   $('mpJoinBtn').addEventListener('click', function () {
     var code = $('mpCodeInput').value.trim().toUpperCase();
     if (code.length !== 6) { mpStatus('Enter the 6-character room code.', 'err'); return; }
-    connectMp({ type: 'join', code: code, name: profile.name, character: profile.character, custom: customFor(profile.character) });
+    connectMp({ type: 'join', code: code, name: displayName(), character: profile.character, custom: customFor(profile.character) });
   });
   $('mpCodeInput').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') $('mpJoinBtn').click();
@@ -1792,7 +1892,7 @@
     window.VSAudio.unlock(); window.VSAudio.setSettings(settings);
   }, { once: true });
   window.VSAudio.setSettings(settings);
-  renderCards(); renderProfile(); renderMissions(); renderBattlePass(); bindSettings(); drawMapPreview(); animateBg(); fetchLeaderboard();
+  renderCards(); renderProfile(); renderMissions(); renderBattlePass(); renderClan(); bindSettings(); drawMapPreview(); animateBg(); fetchLeaderboard();
 
   /* App shortcuts: ?go=modes|multiplayer|characters opens that panel. */
   (function () {
@@ -1816,7 +1916,7 @@
     try { history.replaceState(null, '', location.pathname); } catch (e) {}
     if (location.protocol === 'http:' || location.protocol === 'https:') {
       mpStatus('Invite link detected — joining room ' + code + ' as ' + profile.name + '…');
-      connectMp({ type: 'join', code: code, name: profile.name, character: profile.character, custom: customFor(profile.character) });
+      connectMp({ type: 'join', code: code, name: displayName(), character: profile.character, custom: customFor(profile.character) });
     } else {
       mpStatus('Invite for room ' + code + ': online rooms need the live game at ' + GAME_URL + '?room=' + code, 'err');
     }

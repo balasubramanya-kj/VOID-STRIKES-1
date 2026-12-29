@@ -220,7 +220,8 @@ server-validated damage, cooldown + range rejection, and chat.
 | 2.2 | Phase 3: ranked RP, leaderboard, online Duo/Squad |
 | 2.3 | Phase 4: bigger 5-district BR map, shotgun + DMR, coin weapon skins |
 | 2.4 | Phase 5: daily/weekly missions, BR day/night + weather, operator WRAITH, kill feed + Match MVP |
-| 2.5 | Phase 6: Smooth+HD perf, low-end mode, error overlay, Battle Pass Season 1 (this release) |
+| 2.5 | Phase 6: Smooth+HD perf, low-end mode, error overlay, Battle Pass Season 1 |
+| 2.6 | Phase 7: clan/friends lite, BR spectator + killcam, Gun Game vs bots, Aim Trainer (this release) |
 | Next | Online BR sync |
 
 
@@ -349,3 +350,35 @@ covers WRAITH character/outfit sync.
 Tests: `node tests/test_shooting.js` covers perf profile / dynamic
 resolution / frame stats and Battle Pass tiers/rewards/claim/clamp;
 multiplayer regression passes on the v2.5.0 server.
+
+
+## Phase 7 (v2.6.0) — Clan/Friends, Spectator/Killcam, Gun Game, Aim Trainer
+
+- **Clan / friends lite** (PLAY screen): clan tag (1–5 chars) + name +
+  colour, clan XP from every match and clan levels (cap 30), friend list
+  (add by name, `[TAG] name`, or `VOID-XXXXX` code) and your own shareable
+  friend code. The tag shows in the lobby, on your in-game nameplate
+  (coloured), in online rooms and on leaderboard submissions (server
+  sanitizes tag/name, whitelists colour, clamps level). **Honest scope:**
+  device-local only — no account database, so friends/clan do not sync
+  across devices yet; the UI says so.
+- **BR spectator + killcam lite**: a 4-second position ring buffer
+  (player + bots) replays your last moments from the killer's side
+  (skip/replay with the button or K), then you spectate living
+  teammates/enemies (Q/E or ◀ ▶ cycle, touch buttons included) while the
+  zone and match continue, until one team remains or you END MATCH.
+- **Gun Game** (new mode, vs 7 bots): every kill advances your weapon
+  SMG → Shotgun → AR → DMR → Sniper; a kill with the final weapon wins.
+  Bots race the same ladder, respawns for everyone, HUD shows weapon
+  x/5 + leader. Online rooms keep the server-validated FFA/duo/squad
+  rules (no online Gun Game yet — labelled honestly in the mode card).
+- **Aim Trainer** (Training Ground upgrade): 60s scored range — damage,
+  headshot, range and streak bonuses, long-range targets, faster
+  movers at high score, live streak/accuracy HUD and an S–E grade
+  (S also needs ≥55% accuracy) on the result screen.
+
+Tests: `node tests/test_shooting.js` covers clan/friend cleaning,
+codes, dedupe, clan XP/levels; Gun Game ladder/finish/leader;
+killcam ring-buffer trim + interpolation and spectator cycling;
+aim-trainer scoring/grades. Multiplayer regression covers leaderboard
+clan tag/name/colour/level sanitize+clamp on the v2.6.0 server.

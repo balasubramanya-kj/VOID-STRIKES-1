@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>VOID STRIKES X — No Mercy. No Limits. Only Survival.</title>
-<meta name="description" content="VOID STRIKES X — free 3D shooter in your browser. Battle Royale, Team Deathmatch 4v4, Zombie Apocalypse, Solo Survival, Training Ground, 9 operators and online squad rooms. NO MERCY. NO LIMITS. ONLY SURVIVAL.">
+<meta name="description" content="VOID STRIKES X — free 3D shooter in your browser. Battle Royale, Gun Game, Team Deathmatch 4v4, Zombie Apocalypse, Solo Survival, Aim Trainer, 9 operators and online squad rooms. NO MERCY. NO LIMITS. ONLY SURVIVAL.">
 <meta name="theme-color" content="#e10600">
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 <meta name="twitter:title" content="VOID STRIKES X — No Mercy. No Limits. Only Survival.">
 <meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 9 operators. Play instantly — no download.">
 <meta name="twitter:image" content="https://void-strikes-1.onrender.com/og.png">
-<link rel="stylesheet" href="css/style.css?v=2.5.0">
+<link rel="stylesheet" href="css/style.css?v=2.6.0">
 <script>
 /* Register the service worker IMMEDIATELY (not on window load) so Chrome
    Android sees an active worker with a fetch handler as early as possible
@@ -64,7 +64,7 @@ window.__vsShowError=function(msg){
   var code='VSX-'+Math.abs(String(msg||'error').split('').reduce(function(a,c){return ((a<<5)-a+c.charCodeAt(0))|0;},7)%10000).toString().padStart(4,'0');
   var o=document.getElementById('errorOverlay');
   if(!o)return;
-  document.getElementById('errorCode').textContent='CODE '+code+' · v2.5.0';
+  document.getElementById('errorCode').textContent='CODE '+code+' · v2.6.0';
   document.getElementById('errorMsg').textContent=String(msg||'Unknown error').slice(0,240);
   o.classList.remove('hidden');
 };
@@ -136,6 +136,39 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         <button type="button" data-br-team="squad">SQUAD</button>
       </div>
       <div class="mode-grid" id="modeGrid"></div>
+
+      <h2 class="section-title">🛡 CLAN &amp; FRIENDS</h2>
+      <div class="clan-box">
+        <div class="missions-head">
+          <div>
+            <div class="lb-season" id="clanTitle">NO CLAN YET</div>
+            <div class="lb-sub" id="clanSub">Set a tag + name — it shows in the lobby, on your
+              in-game nameplate and on leaderboard submissions. Clan XP grows every match.</div>
+          </div>
+          <div class="mission-claimable" id="clanLevelLabel"></div>
+        </div>
+        <div class="pass-progress">
+          <b id="clanXpLabel">0 CLAN XP</b>
+          <div class="mission-bar pass-bar"><div id="clanFill"></div></div>
+          <span id="clanNextLabel"></span>
+        </div>
+        <div class="clan-form">
+          <label>TAG <input id="clanTagInput" maxlength="5" placeholder="VOID" autocomplete="off"></label>
+          <label>CLAN NAME <input id="clanNameInput" maxlength="24" placeholder="Void Legion" autocomplete="off"></label>
+          <label>COLOUR <select id="clanColorInput"></select></label>
+          <button id="clanSaveBtn" class="btn-primary" type="button">SAVE CLAN</button>
+        </div>
+        <div class="clan-form">
+          <label>YOUR FRIEND CODE <input id="myFriendCode" readonly></label>
+          <button id="copyFriendCodeBtn" class="btn-ghost" type="button">🔗 COPY CODE</button>
+          <label>ADD FRIEND (name, [TAG] name, or VOID- code)
+            <input id="friendInput" maxlength="32" placeholder="e.g. [VOID] RAVEN" autocomplete="off"></label>
+          <button id="friendAddBtn" class="btn-primary" type="button">ADD FRIEND</button>
+        </div>
+        <ul id="friendList" class="friend-list"></ul>
+        <p class="lb-note" id="clanMsg">Device-local lite: friends + clan are saved on this
+          device only (no account database), so they do not sync across phones/PCs yet.</p>
+      </div>
 
       <h2 class="section-title">🎟 BATTLE PASS — SEASON 1</h2>
       <div class="pass-box">
@@ -449,12 +482,20 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
            instanced trims/roads, HD glow/sun/river shine (quality-gated, light on phone),
            pause menu shows FPS + frame-time graph, Settings has <b>HD effects</b> and
            <b>Low-end mode</b>. <b>Battle Pass Season 1</b> on the PLAY screen — 20 free
-           tiers of coins/skins/FLEX emote/titles from match + mission XP.</p>
+           tiers of coins/skins/FLEX emote/titles from match + mission XP.<br>
+           <b>Phase 7:</b> <b>Clan &amp; Friends</b> on the PLAY screen (device-local lite —
+           tag shows on your nameplate + leaderboard, clan XP/level from matches, friend
+           code to share). New <b>Gun Game</b> mode vs bots — every kill advances your
+           weapon SMG → Shotgun → AR → DMR → Sniper, clear all 5 to win.
+           Die in Battle Royale and you get a <b>killcam replay</b> (K / button, skip anytime)
+           then <b>spectate</b> teammates/enemies (Q/E cycle) until the match ends.
+           Training Ground is now a scored <b>Aim Trainer</b> — damage/headshot/range/streak
+           scoring with an S–E grade.</p>
       </div>
     </section>
   </main>
 
-  <footer>VOID STRIKES X · v2.5.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+  <footer>VOID STRIKES X · v2.6.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
 </div>
 
 <!-- ===== Install instructions (iOS / no install prompt) ===== -->
@@ -498,6 +539,15 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     <div id="castHud" class="hidden"><span id="castText">HEALING…</span><div class="revive-bar"><div id="castFill"></div></div></div>
     <div id="vehicleHud" class="hidden"><b id="speedText">0</b><span>km/h</span>
       <div class="vehicle-hp"><div id="vehicleHpFill"></div></div><small>VOID BUGGY</small></div>
+    <div id="spectateHud" class="hidden">
+      <div id="spectateLabel">👁 SPECTATING</div>
+      <div class="spectate-btns">
+        <button id="btnSpecPrev" type="button">◀ PREV</button>
+        <button id="btnKillcam" type="button">🎬 KILLCAM</button>
+        <button id="btnSpecNext" type="button">NEXT ▶</button>
+        <button id="btnSpecEnd" type="button">END MATCH</button>
+      </div>
+    </div>
 
     <div class="hud-bottom-left">
       <div id="hudName">PLAYER</div>
@@ -577,10 +627,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
-<script src="js/audio.js?v=2.5.0"></script>
-<script src="js/characters.js?v=2.5.0"></script>
-<script src="js/game.js?v=2.5.0"></script>
-<script src="js/app.js?v=2.5.0"></script>
+<script src="js/audio.js?v=2.6.0"></script>
+<script src="js/characters.js?v=2.6.0"></script>
+<script src="js/game.js?v=2.6.0"></script>
+<script src="js/app.js?v=2.6.0"></script>
 <!-- Optional GLB preview hook: if models/<operator-id>.glb exists on the
      server it is loaded for the selection preview; otherwise the original
      procedural model is used. Failure here never breaks the game. -->

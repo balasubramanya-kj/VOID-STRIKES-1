@@ -1,6 +1,6 @@
-/* VOID STRIKES X — Three.js third-person shooter engine (v2.5 Phase 6: Smooth+HD+Polish, Battle Pass)
+/* VOID STRIKES X — Three.js third-person shooter engine (v2.6 Phase 7: Clan/Friends, Spectator/Killcam, Gun Game)
    All geometry is procedural (primitives). No copyrighted assets.
-   Modes: br | tdm | survival | zombie | training | multiplayer        */
+   Modes: br | tdm | survival | zombie | training | gungame | multiplayer        */
 (function () {
   'use strict';
 
@@ -585,6 +585,227 @@
   window.VSBattlePass = { XP_PER_TIER: PASS_XP_PER_TIER, REWARDS: PASS_REWARDS,
     ensure: ensurePass, tierFor: passTier, matchXp: passMatchXp,
     addXp: addPassXp, claimable: claimablePassTiers, claim: claimPass };
+
+  /* ---- Phase 7 clan / friends lite (pure, unit-tested) ----
+     Device-local only: there is no account database, so the friend
+     list, clan identity and clan XP live in the localStorage profile.
+     The clan tag is still shown in the lobby, on the in-game nameplate
+     and on leaderboard submissions (server sanitizes + clamps). */
+  var CLAN_COLORS = ['#ff2a1f', '#ffd23f', '#2ee6c8', '#4db8ff',
+                     '#b46bff', '#5ee07a', '#ff6fa5', '#ffffff'];
+  function cleanClanTag(v) {
+    return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
+  }
+  function cleanClanName(v) {
+    return String(v || '').replace(/[<>&"']/g, '').replace(/\s+/g, ' ')
+      .trim().slice(0, 24);
+  }
+  function cleanFriendName(v) {
+    return String(v || '').replace(/[<>&"']/g, '').replace(/\s+/g, ' ')
+      .trim().slice(0, 20);
+  }
+  /* Deterministic shareable code from a name, e.g. VOID-8F3K2. It is an
+     identifier to exchange with friends, not an account lookup. */
+  function friendCodeFor(name) {
+    var n = cleanFriendName(name).toUpperCase() || 'PLAYER', h = 2166136261;
+    for (var i = 0; i < n.length; i++) {
+      h ^= n.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0;
+    }
+    var alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', code = '';
+    for (var j = 0; j < 5; j++) { code += alphabet[h % alphabet.length]; h = Math.floor(h / alphabet.length) + 97; }
+    return 'VOID-' + code;
+  }
+  function ensureClan(profile) {
+    profile = profile || {};
+    var c = profile.clan;
+    if (!c || typeof c !== 'object') c = profile.clan = {};
+    c.tag = cleanClanTag(c.tag);
+    c.name = cleanClanName(c.name);
+    if (CLAN_COLORS.indexOf(c.color) < 0) c.color = CLAN_COLORS[0];
+    c.xp = Math.max(0, Math.min(999999, Math.floor(c.xp || 0)));
+    if (!Array.isArray(profile.friends)) profile.friends = [];
+    var seen = {};
+    profile.friends = profile.friends.map(function (f) {
+      if (!f || typeof f !== 'object') return null;
+      var name = cleanFriendName(f.name);
+      if (!name) return null;
+      var code = String(f.code || friendCodeFor(name)).toUpperCase()
+        .replace(/[^A-Z0-9-]/g, '').slice(0, 12);
+      var key = name.toUpperCase();
+      if (seen[key]) return null; seen[key] = 1;
+      f.name = name; f.code = code || friendCodeFor(name);
+      f.tag = cleanClanTag(f.tag);
+      return f;
+    }).filter(Boolean).slice(0, 50);
+    return c;
+  }
+  function clanLevel(xp) {
+    xp = Math.max(0, Math.floor(xp || 0));
+    var level = 1, need = 300, rest = xp;
+    while (level < 30 && rest >= need) { rest -= need; level++; need = 300 + (level - 1) * 120; }
+    return { level: level, xp: xp, intoLevel: rest,
+             nextNeed: level >= 30 ? 0 : need,
+             pct: level >= 30 ? 100 : Math.round(rest / need * 100) };
+  }
+  function clanXpForResult(result) {
+    result = result || {};
+    return Math.min(220, 25 + Math.min(80, Math.max(0, Math.floor(result.kills || 0)) * 8) +
+      (result.won ? 60 : 0) +
+      Math.min(30, Math.max(0, Math.floor(result.revives || 0)) * 15) +
+      (result.mode === 'br' && result.placement && result.placement <= 3 ? 30 : 0));
+  }
+  function applyClanResult(profile, result) {
+    var c = ensureClan(profile);
+    if (!c.tag && !c.name) return { gained: 0, level: clanLevel(c.xp), leveledUp: false };
+    var before = clanLevel(c.xp).level;
+    var gained = clanXpForResult(result);
+    c.xp = Math.min(999999, c.xp + gained);
+    var after = clanLevel(c.xp);
+    return { gained: gained, level: after, leveledUp: after.level > before };
+  }
+  function clanDisplayName(profile) {
+    var c = ensureClan(profile || {});
+    var name = cleanFriendName((profile || {}).name) || 'PLAYER';
+    return c.tag ? '[' + c.tag + '] ' + name : name;
+  }
+  function addFriend(profile, input) {
+    ensureClan(profile);
+    var raw = String(input || '').trim();
+    if (!raw) return null;
+    var tag = '';
+    var m = raw.match(/^\[([A-Za-z0-9]{1,5})\]\s*(.+)$/);
+    if (m) { tag = cleanClanTag(m[1]); raw = m[2]; }
+    var isCode = /^VOID-[A-Z0-9]{5}$/i.test(raw);
+    var name = isCode ? raw.toUpperCase() : cleanFriendName(raw);
+    if (!name) return null;
+    var code = isCode ? raw.toUpperCase() : friendCodeFor(name);
+    var existing = null;
+    profile.friends.forEach(function (f) {
+      if (f.name.toUpperCase() === name.toUpperCase() || f.code === code) existing = f;
+    });
+    if (existing) return existing;
+    if (profile.friends.length >= 50) return null;
+    var friend = { name: name, code: code, tag: tag };
+    profile.friends.push(friend);
+    return friend;
+  }
+  function removeFriend(profile, nameOrCode) {
+    ensureClan(profile);
+    var key = String(nameOrCode || '').toUpperCase(), before = profile.friends.length;
+    profile.friends = profile.friends.filter(function (f) {
+      return f.name.toUpperCase() !== key && f.code !== key;
+    });
+    return profile.friends.length < before;
+  }
+  window.VSClan = { COLORS: CLAN_COLORS, cleanTag: cleanClanTag,
+    cleanName: cleanClanName, friendCodeFor: friendCodeFor,
+    ensure: ensureClan, levelFor: clanLevel, xpForResult: clanXpForResult,
+    applyResult: applyClanResult, displayName: clanDisplayName,
+    addFriend: addFriend, removeFriend: removeFriend };
+
+  /* ---- Phase 7 Gun Game (pure, unit-tested) ----
+     Every kill advances the killer one weapon; a kill with the final
+     weapon wins. Bots-only mode (online rooms keep their validated
+     FFA/duo/squad rules), so progression is fully local + honest. */
+  var GUN_GAME_ORDER = ['smg', 'shotgun', 'ar', 'dmr', 'sniper'];
+  function gunGameWeapon(level) {
+    level = Math.max(0, Math.min(GUN_GAME_ORDER.length - 1, Math.floor(level || 0)));
+    return GUN_GAME_ORDER[level];
+  }
+  function gunGameAdvance(level) {
+    level = Math.max(0, Math.floor(level || 0));
+    if (level >= GUN_GAME_ORDER.length - 1)
+      return { level: level, weapon: gunGameWeapon(level), finished: true, advanced: false };
+    return { level: level + 1, weapon: gunGameWeapon(level + 1),
+             finished: false, advanced: true };
+  }
+  function gunGameLeader(entries) {
+    var best = null;
+    (entries || []).forEach(function (e) {
+      if (!best || (e.level || 0) > (best.level || 0) ||
+          ((e.level || 0) === (best.level || 0) && (e.kills || 0) > (best.kills || 0)))
+        best = e;
+    });
+    return best;
+  }
+  window.VSGunGame = { ORDER: GUN_GAME_ORDER, weaponFor: gunGameWeapon,
+    advance: gunGameAdvance, leader: gunGameLeader };
+
+  /* ---- Phase 7 spectator + killcam lite (pure, unit-tested) ----
+     A 4-second ring buffer of positions (player + bots, 12.5Hz) feeds
+     the killcam replay; spectator cycling skips dead fighters. */
+  function pushKillcamSample(buffer, sample, maxAgeMs) {
+    buffer = buffer || [];
+    buffer.push(sample);
+    var cutoff = sample.t - (maxAgeMs || 4000);
+    while (buffer.length > 2 && buffer[0].t < cutoff) buffer.shift();
+    return buffer;
+  }
+  function killcamSampleAt(buffer, t) {
+    if (!buffer || !buffer.length) return null;
+    if (t <= buffer[0].t) return buffer[0];
+    if (t >= buffer[buffer.length - 1].t) return buffer[buffer.length - 1];
+    for (var i = 1; i < buffer.length; i++) {
+      if (buffer[i].t >= t) {
+        var a = buffer[i - 1], b = buffer[i];
+        var f = (t - a.t) / Math.max(1, b.t - a.t);
+        var mix = function (u, v) { return u + (v - u) * f; };
+        var out = { t: t, player: a.player && b.player ? {
+          x: mix(a.player.x, b.player.x), y: mix(a.player.y, b.player.y),
+          z: mix(a.player.z, b.player.z), yaw: a.player.yaw } : (b.player || a.player),
+          bots: {} };
+        var names = {};
+        Object.keys(a.bots || {}).forEach(function (n) { names[n] = 1; });
+        Object.keys(b.bots || {}).forEach(function (n) { names[n] = 1; });
+        Object.keys(names).forEach(function (n) {
+          var u = (a.bots || {})[n], v = (b.bots || {})[n];
+          if (u && v) out.bots[n] = { x: mix(u.x, v.x), y: mix(u.y, v.y),
+            z: mix(u.z, v.z), yaw: v.yaw, alive: v.alive, team: v.team };
+          else out.bots[n] = v || u;
+        });
+        return out;
+      }
+    }
+    return buffer[buffer.length - 1];
+  }
+  function spectatorCandidates(bots) {
+    return (bots || []).filter(function (b) { return b && b.alive && !b.dropping; });
+  }
+  function nextSpectator(bots, currentName, dir) {
+    var list = spectatorCandidates(bots);
+    if (!list.length) return null;
+    var idx = -1;
+    list.forEach(function (b, i) { if (b.name === currentName) idx = i; });
+    if (idx < 0) return dir && dir < 0 ? list[list.length - 1] : list[0];
+    return list[(idx + (dir && dir < 0 ? -1 : 1) + list.length) % list.length];
+  }
+  window.VSSpectator = { pushSample: pushKillcamSample,
+    sampleAt: killcamSampleAt, candidates: spectatorCandidates,
+    next: nextSpectator };
+
+  /* ---- Phase 7 training range / aim trainer (pure, unit-tested) ---- */
+  function trainingHitScore(damage, headshot, dist, streak) {
+    var base = Math.max(1, Math.round(damage || 0));
+    var rangeBonus = dist > 42 ? 18 : dist > 28 ? 10 : dist > 16 ? 5 : 0;
+    var streakBonus = Math.min(30, Math.max(0, Math.floor(streak || 0)) * 3);
+    return base + rangeBonus + streakBonus + (headshot ? 35 : 0);
+  }
+  function trainingKillScore(headshot, dist, streak) {
+    return 100 + (headshot ? 75 : 0) + (dist > 42 ? 60 : dist > 28 ? 35 : dist > 16 ? 15 : 0) +
+      Math.min(50, Math.max(0, Math.floor(streak || 0)) * 5);
+  }
+  function trainingGrade(score, accuracy) {
+    score = Math.max(0, Math.floor(score || 0));
+    accuracy = Math.max(0, Math.min(100, accuracy || 0));
+    if (score >= 2600 && accuracy >= 55) return 'S — VOID AIM';
+    if (score >= 1900) return 'A — SHARPSHOOTER';
+    if (score >= 1300) return 'B — MARKSMAN';
+    if (score >= 800) return 'C — OPERATOR';
+    if (score >= 400) return 'D — RECRUIT';
+    return 'E — KEEP PRACTISING';
+  }
+  window.VSTraining = { hitScore: trainingHitScore,
+    killScore: trainingKillScore, grade: trainingGrade };
 
   /* ---- Phase 5 day/night + weather (pure, unit-tested) ---- */
   function weatherForRoll(r) {
@@ -1502,7 +1723,17 @@
     }
     if (m === 'tdm') return 'Your team ' + S.teamScore + ' — ' + S.enemyScore + ' Enemy · First to 10';
     if (m === 'survival' || m === 'zombie') return 'Wave ' + S.wave + ' / 5 · Enemies left: ' + S.bots.filter(function (b) { return b.alive; }).length;
-    if (m === 'training') return 'Time ' + Math.ceil(S.timeLeft) + 's · Score ' + S.score;
+    if (m === 'training') return '🎯 AIM TRAINER · ' + Math.ceil(S.timeLeft) + 's · Score ' + S.score +
+      ' · Streak ' + (S.trainStreak || 0) + ' · Acc ' +
+      (S.shots ? Math.round(S.hits / S.shots * 100) : 0) + '%';
+    if (m === 'gungame') {
+      var lead = gunGameLeader(S.bots.map(function (b) {
+        return { name: b.name, level: b.ggLevel || 0, kills: b.ggKills || 0 }; })
+        .concat([{ name: S.playerName, level: S.ggLevel || 0, kills: S.kills }]));
+      return '🔫 GUN GAME · Weapon ' + ((S.ggLevel || 0) + 1) + '/5 ' +
+        WEAPONS[gunGameWeapon(S.ggLevel)].name + ' · Leader ' +
+        (lead ? lead.name + ' (' + (lead.level + 1) + '/5)' : '—');
+    }
     if (m === 'multiplayer') {
       if (S.mpMode && S.mpMode !== 'ffa') {
         var mine = S.myTeam === 1 ? 1 : 0;
@@ -1561,7 +1792,7 @@
         ? ' · ⛑LV' + S.gear.helmet + ' 🦺LV' + S.gear.vest : '') +
       (isTouch() ? '' : ' · TAB bag');
     $('reloadHint').classList.toggle('hidden', !(S.ammo[S.weapon] === 0 && !S.reloading));
-    $('hudScore').textContent = S.mode === 'training' ? 'SCORE ' + S.score : 'KILLS ' + S.kills;
+    $('hudScore').textContent = S.mode === 'training' ? 'SCORE ' + S.score : S.mode === 'gungame' ? 'WEAPON ' + ((S.ggLevel || 0) + 1) + '/5 · KILLS ' + S.kills : 'KILLS ' + S.kills;
     $('hudObjective').textContent = objectiveText();
     updateAbilityHud(); updateSquadHud();
     var gc = $('grenadeCount');
@@ -1686,7 +1917,8 @@
       window.VSAudio.hurt(); haptic(30); damageDirection(srcPos);
       if (S.player.bleedT <= 0) {
         S.player.downed = false; S.deaths++;
-        endMatch(false, sourceName ? 'Finished by ' + sourceName : 'You bled out');
+        if (!brDeathToSpectator(sourceName))
+          endMatch(false, sourceName ? 'Finished by ' + sourceName : 'You bled out');
       }
       updateHUD(); return;
     }
@@ -1712,7 +1944,13 @@
         feedKill(sourceName || 'ENEMY', 'YOU', {});
         banner('ELIMINATED — RESPAWNING…', 2600);
         S.respawnTimer = 3; updateHUD(); checkTdmEnd();
-      } else {
+      } else if (S.mode === 'gungame') {
+        recordKill(sourceName || 'ENEMY');
+        feedKill(sourceName || 'ENEMY', 'YOU', {});
+        banner('ELIMINATED — RESPAWNING…', 2200);
+        S.respawnTimer = 2.5; updateHUD();
+        gunGameKiller(sourceName, false);
+      } else if (!brDeathToSpectator(sourceName)) {
         endMatch(false, sourceName ? 'Eliminated by ' + sourceName : 'You were eliminated');
       }
     }
@@ -1732,8 +1970,13 @@
       if (bot.team === 'enemy') S.teamScore++; else S.enemyScore++;
       bot.respawnTimer = 3;
       updateHUD(); checkTdmEnd();
+    } else if (S.mode === 'gungame') {
+      bot.respawnTimer = 2.5;
+      gunGameKiller(killerName || S.playerName, !!byPlayer);
     } else if (S.mode === 'training') {
-      S.score += 100;
+      var kDist = bot.mesh.position.distanceTo(S.player.mesh.position);
+      S.score += trainingKillScore(headshot, kDist, S.trainStreak || 0);
+      banner('🎯 TARGET DOWN · SCORE ' + S.score, 900);
       var match = S;
       setTimeout(function () { if (S === match && S.running) { removeBot(bot); spawnTarget(); } }, 1100);
     } else {
@@ -1760,7 +2003,14 @@
       if (headshot) window.VSAudio.headshot(); else window.VSAudio.hit();
       hitmarker(false); haptic(8);
       dmgNumber(String(Math.round(amount)), headshot ? 'head' : '');
-      if (S.mode === 'training') S.score += 10;
+      if (S.mode === 'training') {
+        var tDist = bot.mesh.position.distanceTo(S.player.mesh.position);
+        S.trainStreak = (S.trainStreak || 0) + 1;
+        S.trainBestStreak = Math.max(S.trainBestStreak || 0, S.trainStreak);
+        var gained = trainingHitScore(amount, headshot, tDist, S.trainStreak);
+        S.score += gained;
+        dmgNumber('+' + gained + (S.trainStreak > 2 ? ' 🔥x' + S.trainStreak : ''), headshot ? 'head' : '');
+      }
     }
     if (bot.hp <= 0) {
       if (S.mode === 'br' && livingTeammates(bot.teamId, bot) > 0) {
@@ -1774,11 +2024,163 @@
     }
     updateHUD();
   }
+  /* ---- Phase 7 Gun Game progression ---- */
+  function gunGameAdvancePlayer() {
+    var adv = gunGameAdvance(S.ggLevel || 0);
+    if (adv.finished) {
+      endMatch(true, '🔫 GUN GAME CHAMPION — all 5 weapons cleared. NO MERCY.');
+      return;
+    }
+    S.ggLevel = adv.level;
+    S.weapon = adv.weapon; S.reloading = false; S.switchT = 0.42; S.switchDur = 0.42;
+    S.ammo[S.weapon] = magSize(S.weapon);
+    if (S.player.rig) window.VSCharacters.setWeapon(S.player.rig, S.weapon, S.customization.weaponSkin);
+    banner('🔫 WEAPON ' + (S.ggLevel + 1) + '/5 — ' + WEAPONS[S.weapon].name, 2100);
+    window.VSAudio.ability(); updateHUD(true);
+  }
+  function gunGameAdvanceBot(bot) {
+    if (!bot) return;
+    bot.ggKills = (bot.ggKills || 0) + 1;
+    var adv = gunGameAdvance(bot.ggLevel || 0);
+    if (adv.finished) {
+      endMatch(false, '🔫 ' + bot.name + ' cleared all 5 weapons first');
+      return;
+    }
+    bot.ggLevel = adv.level; bot.weapon = adv.weapon;
+    if (bot.rig) window.VSCharacters.setWeapon(bot.rig, bot.weapon, 'crimson');
+    feed('🔫 <b>' + esc(bot.name) + '</b> advanced to ' + WEAPONS[bot.weapon].name +
+      ' (' + (bot.ggLevel + 1) + '/5)');
+    updateHUD();
+  }
+  function gunGameKiller(name, byPlayer) {
+    if (S.mode !== 'gungame' || S.ended) return;
+    if (byPlayer) { gunGameAdvancePlayer(); return; }
+    var bot = null;
+    S.bots.forEach(function (b) { if (b.name === name) bot = b; });
+    if (bot) gunGameAdvanceBot(bot);
+  }
+
+  /* ---- Phase 7 spectator + killcam lite (BR) ---- */
+  function recordKillcamSample() {
+    if (!S || S.mode !== 'br' || S.ended) return;
+    var now = performance.now();
+    if (S._kcLast && now - S._kcLast < 80) return;
+    S._kcLast = now;
+    var pos = S.player.mesh.position, bots = {};
+    S.bots.forEach(function (b) {
+      bots[b.name] = { x: b.mesh.position.x, y: b.mesh.position.y,
+        z: b.mesh.position.z, yaw: b.yaw, alive: b.alive, team: b.team };
+    });
+    S.killcamBuffer = pushKillcamSample(S.killcamBuffer || [],
+      { t: now, player: { x: pos.x, y: pos.y, z: pos.z, yaw: S.yaw }, bots: bots }, 4000);
+  }
+  function spectateHud() {
+    var el = $('spectateHud'); if (!el) return;
+    var show = !!(S && (S.spectating || (S.killcam && S.killcam.active)));
+    el.classList.toggle('hidden', !show);
+    if (!show) return;
+    var label = $('spectateLabel');
+    if (label) label.textContent = S.killcam && S.killcam.active
+      ? '🎬 KILLCAM — ' + (S.killcam.killer || 'ENEMY') + ' eliminated you'
+      : '👁 SPECTATING ' + (S.spectateName || '—') +
+        ' · Q/E or ◀ ▶ cycle · match still running';
+    var kcBtn = $('btnKillcam');
+    if (kcBtn) kcBtn.textContent = S.killcam && S.killcam.active ? '⏭ SKIP KILLCAM' : '🎬 KILLCAM';
+  }
+  function setSpectateTarget(bot) {
+    if (!bot) { S.spectateName = null; spectateHud(); return; }
+    S.spectateName = bot.name;
+    banner('👁 SPECTATING ' + bot.name + (bot.team === 'ally' ? ' (TEAMMATE)' : ''), 1500);
+    spectateHud(); updateHUD(true);
+  }
+  function cycleSpectator(dir) {
+    if (!S || !S.spectating) return;
+    setSpectateTarget(nextSpectator(S.bots, S.spectateName, dir || 1));
+  }
+  function startKillcam(killerName) {
+    var frames = (S.killcamBuffer || []).slice();
+    var hasKiller = frames.some(function (f) { return f.bots && f.bots[killerName]; });
+    if (!frames.length || !hasKiller) return false;
+    S.killcam = { active: true, killer: killerName, frames: frames,
+      startedAt: performance.now(),
+      from: frames[0].t, to: frames[frames.length - 1].t };
+    spectateHud();
+    return true;
+  }
+  function stopKillcam() {
+    if (S.killcam) S.killcam.active = false;
+    spectateHud();
+  }
+  function enterSpectator(killerName) {
+    S.spectating = true; firing = false; aiming = false;
+    if (document.pointerLockElement) document.exitPointerLock();
+    var allies = spectatorCandidates(S.bots).filter(function (b) { return b.team === 'ally'; });
+    var first = allies[0] || nextSpectator(S.bots, killerName, 1) ||
+      spectatorCandidates(S.bots)[0] || null;
+    // Prefer watching the killer first when there is no teammate left.
+    if (!allies.length) {
+      S.bots.forEach(function (b) { if (b.name === killerName && b.alive) first = b; });
+    }
+    setSpectateTarget(first);
+    if (!startKillcam(killerName))
+      banner('👁 ELIMINATED — SPECTATING. Q/E cycle fighters', 2600);
+    spectateHud(); updateHUD(true);
+  }
+  function finishSpectating() {
+    if (!S || S.ended) return;
+    var ownAlive = S.bots.some(function (b) { return b.alive && b.teamId === 0; });
+    endMatch(ownAlive, ownAlive ? 'Your squad won while you spectated'
+      : 'Eliminated — you left spectator mode');
+  }
+  /* Returns true when death was diverted into killcam/spectator. */
+  function brDeathToSpectator(killerName) {
+    if (S.mode !== 'br' || S.ended) return false;
+    var living = spectatorCandidates(S.bots);
+    if (!living.length) return false;
+    enterSpectator(killerName);
+    return true;
+  }
+  function updateKillcam(dt) {
+    var kc = S.killcam;
+    if (!kc || !kc.active) return false;
+    var span = Math.max(600, kc.to - kc.from);
+    var elapsed = performance.now() - kc.startedAt;
+    var t = kc.from + Math.min(1, elapsed / span) * span;
+    var frame = killcamSampleAt(kc.frames, t);
+    if (frame) {
+      var k = frame.bots && frame.bots[kc.killer];
+      var victim = frame.player;
+      if (k && victim) {
+        var yaw = Math.atan2(victim.x - k.x, victim.z - k.z);
+        camera.position.set(k.x - Math.sin(yaw) * 4.6, k.y + 2.5,
+                            k.z - Math.cos(yaw) * 4.6);
+        camera.lookAt(victim.x, victim.y + 1.15, victim.z);
+        if (Math.abs(camera.fov - 58) > 0.2) { camera.fov = 58; camera.updateProjectionMatrix(); }
+      }
+    }
+    if (elapsed >= span + 250) stopKillcam();
+    return true;
+  }
+
   function checkBrEnd() {
     if (S.mode !== 'br' || S.ended) return;
     var enemyAlive = S.bots.some(function (b) { return b.alive && b.teamId !== 0; });
     var ownAlive = (S.player.alive || S.player.downed) ||
       S.bots.some(function (b) { return b.alive && b.teamId === 0; });
+    if (S.spectating) {
+      // Keep spectating until one team remains (solo: until a winner).
+      var teams = {};
+      S.bots.forEach(function (b) { if (b.alive) teams[b.teamId] = 1; });
+      var teamCount = Object.keys(teams).length;
+      if (teamCount <= 1) {
+        var ownWon = !!teams[0];
+        endMatch(ownWon, ownWon ? 'Your squad — last team standing. NO MERCY.'
+          : 'Match over — ' + (S.spectateName || 'the last fighter') + ' takes the Void');
+      } else if (!spectatorCandidates(S.bots).some(function (b) { return b.name === S.spectateName; })) {
+        cycleSpectator(1);
+      }
+      return;
+    }
     if (!enemyAlive && ownAlive)
       endMatch(true, (S.brTeam || 'solo').toUpperCase() + ' — last team standing. NO MERCY.');
     else if (!ownAlive) endMatch(false, 'Your team was eliminated');
@@ -1788,10 +2190,13 @@
     else if (S.enemyScore >= 10) endMatch(false, 'Enemy squad reached 10 eliminations first');
   }
   function spawnTarget() {
-    var moving = Math.random() < 0.55;
-    makeBot({ name: 'TARGET', team: 'target', kind: 'target', hp: 60,
+    var moving = Math.random() < 0.68;
+    var far = Math.random() < 0.38;
+    makeBot({ name: far ? 'TARGET · LONG' : 'TARGET', team: 'target', kind: 'target',
+      hp: S.score > 1500 ? 85 : 60,
       custom: { outfit: 'desert', weaponSkin: 'gold' }, speed: 0,
-      x: rand(-34, 34), z: rand(-38, 10), moveAxis: moving ? rand(4, 9) : 0 });
+      x: rand(-36, 36), z: far ? rand(-44, -30) : rand(-34, 12),
+      moveAxis: moving ? rand(4, S.score > 1200 ? 12 : 9) : 0 });
   }
   function spawnWave() {
     var n = S.mode === 'zombie' ? 4 + S.wave * 2 : 2 + S.wave;
@@ -2711,7 +3116,7 @@
     }, dur);
   }
   function switchWeapon(id) {
-    if (!S || S.weapon === id || !WEAPONS[id] || S.switchT > 0 || S.drop.active || S.driving) return;
+    if (!S || S.weapon === id || !WEAPONS[id] || S.switchT > 0 || S.drop.active || S.driving || S.mode === 'gungame' || S.spectating) return;
     S.weapon = id; S.reloading = false;
     S.switchDur = id === 'shotgun' ? 0.52 : id === 'dmr' ? 0.46 : id === 'sniper' ? 0.5 : 0.38;
     S.switchT = S.switchDur; S.recoil = 0.65; // raise/lower anim, can't fire
@@ -2753,6 +3158,7 @@
   /* Apply a resolved shot hit. zoneMult/falloff/penetration already in dmg. */
   function applyShotHit(hitInfo, dmg, headshot) {
     if (!hitInfo) return;
+    S._shotHit = true;
     if (hitInfo.bot) {
       S.hits++;
       damageBot(hitInfo.bot, dmg, true, S.playerName, headshot);
@@ -2808,7 +3214,7 @@
     if (!S.player.alive || S.drop.active || S.paused || S.reloading || S.switchT > 0 || S.driving || S.inventoryOpen || S.healCast || now - S.lastShot < interval) return;
     if (S.ammo[S.weapon] <= 0) { reload(); return; }
     if (now - S.lastShot > 420) { S.shotIndex = 0; S.bloomRad = 0; } // burst reset: first-shot accuracy
-    S.lastShot = now; S.ammo[S.weapon]--; S.shots++;
+    S.lastShot = now; S.ammo[S.weapon]--; S.shots++; S._shotHit = false;
     S.recoil = 1; S.emoteT = 0;
     window.VSAudio.shoot(S.weapon); haptic(S.weapon === 'sniper' || S.weapon === 'shotgun' ? 30 : S.weapon === 'dmr' ? 16 : 6);
 
@@ -2931,6 +3337,7 @@
       applyShotHit(hitInfo, dmg, headshot);
     }
     } // pellets
+    if (S.mode === 'training' && !S._shotHit) S.trainStreak = 0;
     if (S.ammo[S.weapon] === 0) setTimeout(reload, 250);
     updateHUD();
   }
@@ -3057,10 +3464,12 @@
     bot.movingNow = false;
     if (!bot.alive) {
       animateBot(bot, dt);
-      if (S.mode === 'tdm' && bot.respawnTimer > 0) {
+      if ((S.mode === 'tdm' || S.mode === 'gungame') && bot.respawnTimer > 0) {
         bot.respawnTimer -= dt;
         if (bot.respawnTimer <= 0) {
-          var sp = bot.team === 'ally' ? SPAWNS[Math.floor(rand(0, 4))] : SPAWNS[4 + Math.floor(rand(0, 4))];
+          var sp = S.mode === 'gungame'
+            ? SPAWNS[Math.floor(rand(0, SPAWNS.length))]
+            : bot.team === 'ally' ? SPAWNS[Math.floor(rand(0, 4))] : SPAWNS[4 + Math.floor(rand(0, 4))];
           bot.mesh.position.set(sp[0], 0, sp[1]);
           bot.mesh.rotation.x = 0; bot.deadT = 0;
           bot.hp = bot.maxHp; bot.alive = true; bot.mesh.visible = true;
@@ -3147,7 +3556,7 @@
     }
     S.bots.forEach(function (b) {
       if (b.alive && b !== bot && !b.dropping && b.teamId !== bot.teamId &&
-          (S.mode === 'br' || b.team !== bot.team)) {
+          (S.mode === 'br' || S.mode === 'gungame' || b.team !== bot.team)) {
         var d = pos.distanceTo(b.mesh.position);
         if (d < best) { best = d; targetBot = b;
           targetPos = b.mesh.position.clone().setY(b.mesh.position.y + 1.2); }
@@ -3223,7 +3632,7 @@
       var catchUp = 1;
       if (bot.team === 'ally') {
         var pdAlly = pos.distanceTo(S.player.mesh.position);
-        if (pdAlly > 62 && !bot.dropping && S.mode === 'br') {
+        if (pdAlly > 62 && !bot.dropping && S.mode === 'br' && !S.spectating && S.player.alive) {
           pos.x = clamp(S.player.mesh.position.x + rand(-5, 5), -ARENA + 2, ARENA - 2);
           pos.z = clamp(S.player.mesh.position.z + rand(-5, 5), -ARENA + 2, ARENA - 2);
           collide(pos, 0.5, pos.y);
@@ -3280,7 +3689,9 @@
   /* ---------------- match flow ---------------- */
   function endMatch(won, subtitle) {
     if (!S || S.ended) return;
-    S.ended = true; S.running = false;
+    S.ended = true; S.running = false; S.spectating = false;
+    if (S.killcam) S.killcam.active = false;
+    var specEl = $('spectateHud'); if (specEl) specEl.classList.add('hidden');
     S.endWon = won; S.endT = 0;
     if (S.driving) exitVehicle(true);
     if (S.inventoryOpen) toggleInventory(false);
@@ -3314,6 +3725,9 @@
       lootPickups: S.stats ? S.stats.lootPickups : 0,
       vehicleDistance: S.stats ? Math.round(S.stats.vehicleDistance) : 0,
       damageDealt: S.stats ? Math.round(S.stats.damageDealt) : 0,
+      ggLevel: S.ggLevel || 0, trainBestStreak: S.trainBestStreak || 0,
+      trainGrade: S.mode === 'training'
+        ? trainingGrade(S.score, S.shots ? Math.round(S.hits / S.shots * 100) : 0) : null,
       weather: S.weather || 'clear',
       dayPhase: S.skyNow ? S.skyNow.phase : 'DAY'
     };
@@ -3324,7 +3738,7 @@
     meEntry.revives = Math.max(meEntry.revives, result.revives);
     result.mvp = pickMvp(Object.keys(S.mvpStats || {}).map(function (k) { return S.mvpStats[k]; }));
     var t = $('endTitle');
-    t.textContent = S.mode === 'training' ? 'TRAINING COMPLETE' : (won ? '🏆 VICTORY' : 'DEFEAT');
+    t.textContent = S.mode === 'training' ? '🎯 AIM TRAINER COMPLETE' : S.mode === 'gungame' ? (won ? '🔫 GUN GAME CHAMPION' : 'DEFEAT') : (won ? '🏆 VICTORY' : 'DEFEAT');
     t.className = won ? 'win' : 'lose';
     $('endSubtitle').textContent = subtitle || '';
     $('endStats').innerHTML =
@@ -3337,6 +3751,10 @@
         '<span>MATCH MVP · ' + result.mvp.kills + ' KILLS · ' + result.mvp.damage + ' DMG' +
         (result.mvp.accuracy ? ' · ' + result.mvp.accuracy + '% ACC' : '') +
         (result.mvp.revives ? ' · ' + result.mvp.revives + ' REVIVES' : '') + '</span></div>' : '') +
+      (S.mode === 'training' ? '<div class="stat-box mvp-box"><b>' + esc(result.trainGrade || '') +
+        '</b><span>AIM GRADE · BEST STREAK x' + result.trainBestStreak + '</span></div>' : '') +
+      (S.mode === 'gungame' ? '<div class="stat-box mvp-box"><b>' + (result.ggLevel + 1) + ' / 5</b>' +
+        '<span>WEAPONS CLEARED · ' + WEAPONS[gunGameWeapon(result.ggLevel)].name + '</span></div>' : '') +
       '<div class="stat-box"><b>' + result.damageDealt + '</b><span>DAMAGE DEALT</span></div>' +
       '<div class="stat-box"><b>' + result.headshots + '</b><span>HEADSHOT KILLS</span></div>';
     var isMp = S.mode === 'multiplayer';
@@ -3406,7 +3824,17 @@
     } else if (mode === 'training') {
       S.timeLeft = 60;
       for (i = 0; i < 6; i++) spawnTarget();
-      banner('TRAINING — 60 SECONDS', 2200);
+      banner('🎯 AIM TRAINER — 60s · headshots + streaks = big score', 2600);
+    } else if (mode === 'gungame') {
+      for (i = 0; i < 7; i++) {
+        var ggBot = makeBot({ name: BOT_NAMES[i % BOT_NAMES.length], team: 'enemy',
+          teamId: i + 1, kind: 'shooter', weapon: gunGameWeapon(0),
+          custom: { outfit: 'crimson', weaponSkin: 'crimson' },
+          speed: rand(3.6, 4.5), damage: 6.5,
+          x: SPAWNS[(i + 1) % SPAWNS.length][0], z: SPAWNS[(i + 1) % SPAWNS.length][1] });
+        ggBot.ggLevel = 0; ggBot.ggKills = 0;
+      }
+      banner('🔫 GUN GAME — every kill = next weapon. Clear all 5 to win!', 2800);
     } else if (mode === 'multiplayer') {
       banner(S.mpMode === 'duo' ? 'DUO 2v2 — FIRST TEAM TO 10'
         : S.mpMode === 'squad' ? 'SQUAD 4v4 — FIRST TEAM TO 10'
@@ -3437,7 +3865,9 @@
       drop: { active: false, chute: false, vy: 0, vx: 0, vz: 0, flare: false }, reviveHold: false,
       settings: opts.settings, playerName: opts.playerName || 'PLAYER',
       mp: opts.mp || null, bots: [], remotes: {}, effects: [],
-      weapon: opts.startWeapon || 'ar',
+      weapon: mode === 'gungame' ? gunGameWeapon(0) : (opts.startWeapon || 'ar'),
+      ggLevel: 0, trainStreak: 0, trainBestStreak: 0,
+      spectating: false, spectateName: null, killcam: null, killcamBuffer: [],
       ammo: { ar: WEAPONS.ar.mag, smg: WEAPONS.smg.mag, sniper: WEAPONS.sniper.mag,
               shotgun: WEAPONS.shotgun.mag, dmr: WEAPONS.dmr.mag },
       reloading: false, lastShot: 0, shots: 0, hits: 0,
@@ -3505,7 +3935,7 @@
     var spawn = mode === 'multiplayer' && opts.spawn ? opts.spawn :
       mode === 'br' ? BR_SPAWNS[Math.floor(Math.random() * BR_SPAWNS.length)] : SPAWNS[0];
     mesh.position.set(spawn[0], 0, spawn[1]);
-    mesh.add(textSprite(S.playerName, '#ffffff'));
+    mesh.add(textSprite(S.playerName, opts.clanColor || '#ffffff'));
     scene.add(mesh);
     S.player.mesh = mesh; S.player.rig = rig;
     S.player.canopy = makeCanopy(0xe10600); mesh.add(S.player.canopy);
@@ -3547,7 +3977,7 @@
     var db = $('btnDeploy'); if (db) db.classList.toggle('hidden', mode !== 'br');
     var sh = $('squadHud'); if (sh) sh.classList.add('hidden');
     var rh = $('reviveHud'); if (rh) rh.classList.add('hidden');
-    ['interactHud','vehicleHud','castHud','inventoryMenu'].forEach(function (id) {
+    ['interactHud','vehicleHud','castHud','inventoryMenu','spectateHud'].forEach(function (id) {
       var e = $(id); if (e) e.classList.add('hidden');
     });
     if (window.VSAudio.engine) window.VSAudio.engine(0);
@@ -3618,6 +4048,8 @@
   }
   function update(dt) {
     var p = S.player, pos = p.mesh.position;
+    if (S.killcam && S.killcam.active) { updateKillcam(dt); return; }
+    recordKillcamSample();
     // movement input
     var fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) - joyVec.y;
     var strafe = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joyVec.x;
@@ -3763,7 +4195,7 @@
       p.bleedT -= dt;
       if (p.bleedT <= 0 && !S.ended) {
         p.downed = false; S.deaths++;
-        endMatch(false, 'You bled out — squad eliminated');
+        if (!brDeathToSpectator(null)) endMatch(false, 'You bled out — squad eliminated');
       }
     }
     var reviveTarget = null;
@@ -3872,6 +4304,21 @@
     if (Math.abs(camera.fov - targetFov) > 0.15) {
       camera.fov += (targetFov - camera.fov) * dampF(9, dt);
       camera.updateProjectionMatrix();
+    }
+    if (S.spectating) {
+      var specBot = null;
+      S.bots.forEach(function (b) { if (b.name === S.spectateName && b.alive) specBot = b; });
+      if (!specBot) { cycleSpectator(1);
+        S.bots.forEach(function (b) { if (b.name === S.spectateName && b.alive) specBot = b; }); }
+      if (specBot) {
+        var sp2 = specBot.mesh.position;
+        var orbitYaw = specBot.yaw + S.yaw * 0.0; // follow behind fighter
+        camera.position.set(sp2.x - Math.sin(orbitYaw) * 6.2, sp2.y + 3.1,
+                            sp2.z - Math.cos(orbitYaw) * 6.2);
+        camera.lookAt(sp2.x + Math.sin(orbitYaw) * 8, sp2.y + 1.25,
+                      sp2.z + Math.cos(orbitYaw) * 8);
+        if (Math.abs(camera.fov - 64) > 0.2) { camera.fov = 64; camera.updateProjectionMatrix(); }
+      }
     }
     if (S.flashT > 0) {
       S.flashT -= dt;
@@ -4023,7 +4470,7 @@
     }
 
     // mode timers
-    if (S.mode === 'br' && (p.alive || p.downed)) {
+    if (S.mode === 'br' && (p.alive || p.downed || S.spectating)) {
       var z = S.zone;
       if (!S.drop.active) z.timer -= dt;
       if (z.timer <= 0 && z.target > 8) {
@@ -4043,7 +4490,7 @@
       var pd = Math.hypot(pos.x - z.x, pos.z - z.z);
       if (pd > z.radius) {
         S.zoneTick = (S.zoneTick || 0) + dt;
-        if (S.zoneTick > 1) { S.zoneTick = 0; banner('GET INSIDE THE ZONE!', 900); damagePlayer(zonePhase(z.radius).damage, 'THE ZONE'); }
+        if (S.zoneTick > 1) { S.zoneTick = 0; if (p.alive || p.downed) { banner('GET INSIDE THE ZONE!', 900); damagePlayer(zonePhase(z.radius).damage, 'THE ZONE'); } }
       }
     }
     if ((S.mode === 'survival' || S.mode === 'zombie') && S.waveTimer > 0) {
@@ -4052,15 +4499,17 @@
     }
     if (S.mode === 'training') {
       S.timeLeft -= dt;
-      if (S.timeLeft <= 0) { S.timeLeft = 0; endMatch(S.score >= 600, 'Score ' + S.score + ' · ' + S.kills + ' targets down'); }
+      if (S.timeLeft <= 0) { S.timeLeft = 0; var accNow = S.shots ? Math.round(S.hits / S.shots * 100) : 0; endMatch(S.score >= 800, '🎯 ' + trainingGrade(S.score, accNow) + ' · Score ' + S.score + ' · ' + S.kills + ' targets · best streak x' + (S.trainBestStreak || 0)); }
     }
     if (S.respawnTimer > 0) {
       S.respawnTimer -= dt;
-      if (S.respawnTimer <= 0 && S.mode === 'tdm') {
+      if (S.respawnTimer <= 0 && (S.mode === 'tdm' || S.mode === 'gungame')) {
         if (S.driving) exitVehicle(true);
         p.hp = p.maxHp; p.alive = true; S.playerDeadT = 0;
         p.mesh.rotation.x = 0; S.grenades = 2; S.vel.set(0, 0, 0);
-        pos.set(SPAWNS[0][0], 0, SPAWNS[0][1]);
+        var rsp = S.mode === 'gungame' ? SPAWNS[Math.floor(rand(0, SPAWNS.length))] : SPAWNS[0];
+        pos.set(rsp[0], 0, rsp[1]);
+        if (S.mode === 'gungame') S.ammo[S.weapon] = magSize(S.weapon);
         banner('BACK IN THE FIGHT', 1400);
         updateHUD();
       }
@@ -4095,6 +4544,7 @@
       $('healthText').textContent = Math.max(0, Math.ceil(p.hp)) +
         (shieldTotal() > 0 ? ' 🛡' + Math.ceil(shieldTotal()) : '') + (S.regenNow ? ' +' : '');
       updateCompass(); updateSquadHud();
+      if (S.spectating) checkBrEnd();
       if (S.drop.active) {
         var da = $('dropAlt'), ds = $('dropSpeed');
         if (da) da.textContent = Math.max(0, Math.round(pos.y)) + 'm';
@@ -4141,6 +4591,15 @@
       if (S.inventoryOpen) {
         if (e.code === 'KeyI' || e.code === 'Escape') toggleInventory(false);
         return;
+      }
+      if (S.spectating) {
+        if (e.code === 'KeyQ' || e.code === 'ArrowLeft') { cycleSpectator(-1); return; }
+        if (e.code === 'KeyE' || e.code === 'ArrowRight') { cycleSpectator(1); return; }
+        if (e.code === 'KeyK') {
+          if (S.killcam && S.killcam.active) stopKillcam();
+          else if (S.killcam) { S.killcam.startedAt = performance.now(); S.killcam.active = true; spectateHud(); }
+          return;
+        }
       }
       if (e.code === 'Space') { e.preventDefault();
         if (S.drop.active) { if (!S.drop.chute) deployChute(); S.drop.flare = true; }
@@ -4383,6 +4842,16 @@
     if (invClose) invClose.addEventListener('click', function () { toggleInventory(false); });
 
     $('pauseBtn').addEventListener('click', function () { togglePause(); });
+    var specPrev = $('btnSpecPrev'), specNext = $('btnSpecNext'),
+        specKc = $('btnKillcam'), specEnd = $('btnSpecEnd');
+    if (specPrev) specPrev.addEventListener('click', function () { cycleSpectator(-1); });
+    if (specNext) specNext.addEventListener('click', function () { cycleSpectator(1); });
+    if (specKc) specKc.addEventListener('click', function () {
+      if (!S) return;
+      if (S.killcam && S.killcam.active) stopKillcam();
+      else if (S.killcam) { S.killcam.startedAt = performance.now(); S.killcam.active = true; spectateHud(); }
+    });
+    if (specEnd) specEnd.addEventListener('click', function () { finishSpectating(); });
     var resetInputs = function () {
       firing = false; touchLook = null; joyVec.x = 0; joyVec.y = 0; keys = {};
       if (S) { S.jumpHeld = false;
@@ -4505,6 +4974,7 @@
     if (window.VSAudio.engine) window.VSAudio.engine(0);
     if (window.VSAudio.rain) window.VSAudio.rain(0);
     var invEl2 = $('inventoryMenu'); if (invEl2) invEl2.classList.add('hidden');
+    var specEl2 = $('spectateHud'); if (specEl2) specEl2.classList.add('hidden');
     if (document.pointerLockElement) document.exitPointerLock();
     var wasMp = S && S.mode === 'multiplayer';
     S = null; firing = false; aiming = false; keys = {}; joyVec = { x: 0, y: 0 };
@@ -4548,6 +5018,8 @@
              pickMvp: pickMvp, mvpScore: mvpScore, killFeedKind: killFeedKind,
              perf: window.VSPerf, perfProfile: perfProfile, dynStep: dynStep,
              frameStats: frameStats, battlePass: window.VSBattlePass,
+             clan: window.VSClan, gunGame: window.VSGunGame,
+             spectator: window.VSSpectator, training: window.VSTraining,
              getArena: function () { return ARENA; },
              getObstacles: function () { return OBSTACLES; } }, 
     requestLock: function () {

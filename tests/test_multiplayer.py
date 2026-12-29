@@ -33,7 +33,7 @@ async def main():
     with urllib.request.urlopen(BASE + "/health", timeout=5) as r:
         health = json.loads(r.read())
         assert r.status == 200 and health["status"] == "ok", health
-        assert health["version"] == "2.5.0", health
+        assert health["version"] == "2.6.0", health
         print("PASS /health:", health)
     with urllib.request.urlopen(BASE + "/", timeout=5) as r:
         html = r.read().decode()
@@ -243,12 +243,17 @@ async def main():
     # --- Phase 3 leaderboard: standalone submit (no room), clamping ---
     async with websockets.connect(WS) as lb:
         await lb.send(json.dumps({"type": "submit_result", "name": "<b>HACK</b>X",
-                                  "rp": 999999, "kills": -5, "wins": 999999}))
+                                  "rp": 999999, "kills": -5, "wins": 999999,
+                                  "clanTag": "[vo!id]xx", "clanName": "<Void> Legion",
+                                  "clanColor": "red;evil", "clanLevel": 999}))
         ack = await recv_type(lb, {"leaderboard"})
         top = ack["entries"][0]
         assert "<" not in top["name"] and ">" not in top["name"], top
         assert top["rp"] == 15000 and top["kills"] == 0 and top["wins"] == 10000, top
         assert ack["yourRank"] == 1 and "SEASON 1" in ack["season"], ack
+        assert top["clanTag"] == "VOIDX" and "<" not in top["clanName"], top
+        assert top["clanColor"] == "#ff2a1f" and top["clanLevel"] == 30, top
+        print("PASS leaderboard clan tag/name/colour/level sanitize+clamp")
         print("PASS leaderboard standalone submit + sanitize/clamp:", top)
         # a lower re-submit never lowers the season-best entry
         await lb.send(json.dumps({"type": "submit_result", "name": top["name"],

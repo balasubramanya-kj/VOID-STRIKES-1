@@ -1,8 +1,8 @@
-VOID STRIKES X v2.5.0 - ONE ZIP, ONE COMMAND
+VOID STRIKES X v2.6.0 - ONE ZIP, ONE COMMAND
 =============================================
 NO MERCY. NO LIMITS. ONLY SURVIVAL.
 
-Everything is inside this ONE zip: lobby, 5 modes, Battle Royale with
+Everything is inside this ONE zip: lobby, 6 modes (incl. Gun Game), Battle Royale with
 parachute drop + Solo / Duo / Squad teams + revive, drivable VOID BUGGY,
 BR loot + attachments + armor + airdrop + inventory, 9 operators (incl. new WRAITH),
 customization, abilities, online rooms, quick match, invite links,
@@ -98,3 +98,19 @@ PHASE 6 (v2.5.0) - SMOOTH+HD + BATTLE PASS:
   and finish missions to earn Pass XP, tap CLAIM for coins, weapon
   skins, the VOID FLEX emote and titles (VOID ROOKIE -> GRAND VOID).
   Pass progress is saved on your device.
+
+
+PHASE 7 (v2.6.0) - CLAN/FRIENDS + SPECTATOR/KILLCAM + GUN GAME:
+- CLAN & FRIENDS on the PLAY screen: set clan TAG + name + colour.
+  Your tag shows in the lobby, above your head in game, in online
+  rooms and on the leaderboard. Clan XP + level grow every match.
+  Add friends by name, [TAG] name, or their VOID-XXXXX code; copy
+  your own code to share. Saved on THIS device only (no account
+  sync yet).
+- GUN GAME mode (vs bots): every kill = next weapon
+  SMG -> Shotgun -> AR -> DMR -> Sniper. Clear all 5 first to win.
+- Die in Battle Royale: watch the KILLCAM replay (skip/replay
+  button, K key), then SPECTATE teammates/enemies - Q/E or the
+  on-screen buttons cycle fighters until the match ends.
+- AIM TRAINER: Training Ground now scores damage/headshots/range/
+  streaks and grades you S to E. Chase the S!

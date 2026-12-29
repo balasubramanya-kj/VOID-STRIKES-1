@@ -650,3 +650,22 @@ body.left-hand #touchControls .tbtn.heal{left:auto;right:calc(14px + env(safe-ar
 #errorMsg{color:var(--muted);line-height:1.5;margin:0;word-break:break-word}
 #frameGraph{max-width:min(92vw,420px);width:100%;height:auto;border:1px solid var(--line);background:rgba(0,0,0,.45)}
 @media (max-width:720px){.pass-box{padding:16px}.pass-grid{grid-template-columns:repeat(2,1fr)}.pass-progress{flex-wrap:wrap}}
+
+/* Phase 7 clan/friends + spectator/killcam */
+.clan-box{background:rgba(16,16,19,.92);border:1px solid var(--line);border-top:3px solid #b46bff;padding:20px 22px;margin:0 0 8px}
+.clan-form{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:14px}
+.clan-form label{display:grid;gap:6px;font-size:11px;font-weight:900;letter-spacing:2px;color:var(--muted)}
+.clan-form input,.clan-form select{background:#0a0a0c;color:#fff;border:1px solid var(--line);padding:11px 12px;font-weight:800;letter-spacing:1px;min-width:130px}
+.clan-form button{padding:11px 18px}
+.friend-list{list-style:none;margin:14px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px}
+.friend-list li{display:flex;gap:10px;align-items:center;background:var(--panel2);border-left:3px solid #b46bff;padding:9px 12px;font-weight:800}
+.friend-list .friend-code{color:var(--muted);font-size:12px;letter-spacing:1px}
+.friend-list button{margin-left:auto;background:none;border:1px solid var(--line);color:#ffb3ad;padding:5px 9px;font-weight:900}
+.friend-empty{color:var(--muted);font-weight:600}
+.lb-clan{font-weight:900;letter-spacing:1px}
+#spectateHud{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));z-index:30;background:rgba(5,5,8,.82);border:1px solid var(--red);padding:12px 16px;text-align:center;max-width:94vw}
+#spectateLabel{font-weight:900;letter-spacing:2px;margin-bottom:10px;text-shadow:0 2px 6px #000}
+.spectate-btns{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.spectate-btns button{background:#17171c;color:#fff;border:1px solid var(--line);padding:10px 16px;font-weight:900;letter-spacing:1px}
+.spectate-btns button:hover{border-color:var(--red2)}
+@media (max-width:720px){.clan-box{padding:16px}.clan-form input,.clan-form select{min-width:110px}}

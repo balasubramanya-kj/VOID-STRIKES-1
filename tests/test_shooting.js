@@ -413,4 +413,89 @@ assert.deepStrictEqual(badPass.pass.claimed, [1]);
 assert.deepStrictEqual(badPass.pass.emotes, []);
 console.log('PASS Phase 6 Battle Pass tiers/rewards/claim/clamp');
 
-console.log('\nALL SHOOTING + PHASE 2-6 LOGIC TESTS PASSED');
+
+// --- Phase 7 clan / friends lite ---
+const CLAN = T.clan;
+assert(CLAN, 'clan exported');
+assert.strictEqual(CLAN.cleanTag('[vo id!]'), 'VOID');
+assert.strictEqual(CLAN.cleanTag('toolongtag'), 'TOOLO');
+assert.strictEqual(CLAN.cleanName('  <Void>  Legion '), 'Void Legion');
+assert(/^VOID-[A-Z0-9]{5}$/.test(CLAN.friendCodeFor('RAVEN')));
+assert.strictEqual(CLAN.friendCodeFor('raven'), CLAN.friendCodeFor('RAVEN'), 'code stable');
+let cp = { name: 'BRO', clan: { tag: 'void', name: 'Void Legion', color: 'red', xp: -5 },
+           friends: [{ name: 'RAVEN' }, { name: 'raven' }, 'junk', { name: '<X>' }] };
+CLAN.ensure(cp);
+assert.strictEqual(cp.clan.tag, 'VOID');
+assert.strictEqual(cp.clan.color, '#ff2a1f', 'bad colour repaired');
+assert.strictEqual(cp.clan.xp, 0);
+assert.strictEqual(cp.friends.length, 2, 'friends deduped/cleaned');
+assert.strictEqual(CLAN.displayName(cp), '[VOID] BRO');
+assert.strictEqual(CLAN.displayName({ name: 'SOLO' }), 'SOLO');
+let f1 = CLAN.addFriend(cp, '[NOVA] FALCON');
+assert(f1 && f1.tag === 'NOVA' && f1.name === 'FALCON');
+assert.strictEqual(CLAN.addFriend(cp, 'falcon'), f1, 'no duplicate friend');
+let f2 = CLAN.addFriend(cp, 'VOID-AB3K9');
+assert(f2 && f2.code === 'VOID-AB3K9');
+assert.strictEqual(CLAN.addFriend(cp, '   '), null);
+assert(CLAN.removeFriend(cp, 'VOID-AB3K9'));
+assert.strictEqual(CLAN.levelFor(0).level, 1);
+assert.strictEqual(CLAN.levelFor(300).level, 2);
+assert(CLAN.levelFor(999999).level <= 30);
+let beforeXp = cp.clan.xp;
+let cg = CLAN.applyResult(cp, { mode: 'br', won: true, kills: 5, revives: 1, placement: 1 });
+assert(cg.gained > 0 && cp.clan.xp === beforeXp + cg.gained);
+assert.strictEqual(CLAN.applyResult({ name: 'X' }, { kills: 9 }).gained, 0, 'no clan = no XP');
+console.log('PASS Phase 7 clan/friends lite + clan XP/levels');
+
+// --- Phase 7 Gun Game ---
+const GG = T.gunGame;
+assert.deepStrictEqual(GG.ORDER, ['smg', 'shotgun', 'ar', 'dmr', 'sniper']);
+assert.strictEqual(GG.weaponFor(0), 'smg');
+assert.strictEqual(GG.weaponFor(99), 'sniper');
+let lvl = 0, steps = 0;
+while (true) { const a = GG.advance(lvl); steps++; if (a.finished) break; lvl = a.level; }
+assert.strictEqual(steps, 5, '5 kills to clear all weapons');
+assert.strictEqual(GG.advance(4).finished, true, 'final-weapon kill wins');
+assert.strictEqual(GG.advance(0).weapon, 'shotgun');
+assert.strictEqual(GG.leader([{ name: 'A', level: 2, kills: 9 },
+  { name: 'B', level: 3, kills: 1 }]).name, 'B');
+assert.strictEqual(GG.leader([]), null);
+console.log('PASS Phase 7 Gun Game progression');
+
+// --- Phase 7 spectator + killcam ring buffer ---
+const SPEC = T.spectator;
+let buf = [];
+for (let i = 0; i <= 10; i++) {
+  buf = SPEC.pushSample(buf, { t: i * 500,
+    player: { x: i, y: 0, z: 0, yaw: 0 },
+    bots: { KILLER: { x: i * 2, y: 0, z: 5, yaw: 1, alive: true, team: 'enemy' } } }, 4000);
+}
+assert(buf[0].t >= 1000, 'old samples trimmed: ' + buf[0].t);
+let kcMid = SPEC.sampleAt(buf, 3250);
+assert(Math.abs(kcMid.player.x - 6.5) < 0.01, 'player interpolated ' + kcMid.player.x);
+assert(Math.abs(kcMid.bots.KILLER.x - 13) < 0.01, 'killer interpolated');
+assert.strictEqual(SPEC.sampleAt([], 0), null);
+let fighters = [
+  { name: 'ALLY', alive: true, team: 'ally' },
+  { name: 'DEAD', alive: false, team: 'enemy' },
+  { name: 'FOE', alive: true, team: 'enemy' },
+  { name: 'DROP', alive: true, dropping: true, team: 'enemy' }];
+assert.strictEqual(SPEC.candidates(fighters).length, 2, 'dead/dropping skipped');
+assert.strictEqual(SPEC.next(fighters, 'ALLY', 1).name, 'FOE');
+assert.strictEqual(SPEC.next(fighters, 'FOE', 1).name, 'ALLY', 'wraps');
+assert.strictEqual(SPEC.next(fighters, 'ALLY', -1).name, 'FOE', 'prev wraps');
+assert.strictEqual(SPEC.next(fighters, 'GONE', 1).name, 'ALLY');
+assert.strictEqual(SPEC.next([], null, 1), null);
+console.log('PASS Phase 7 spectator cycling + killcam buffer/interpolation');
+
+// --- Phase 7 aim trainer scoring ---
+const TR = T.training;
+assert(TR.hitScore(18, false, 10, 0) === 18);
+assert(TR.hitScore(18, true, 50, 5) > TR.hitScore(18, false, 10, 0), 'headshot/range/streak pay');
+assert(TR.killScore(true, 50, 5) > TR.killScore(false, 10, 0));
+assert.strictEqual(TR.grade(3000, 60), 'S — VOID AIM');
+assert.strictEqual(TR.grade(3000, 30), 'A — SHARPSHOOTER', 'S needs accuracy too');
+assert.strictEqual(TR.grade(0, 0), 'E — KEEP PRACTISING');
+console.log('PASS Phase 7 aim trainer scoring/grades');
+
+console.log('\nALL SHOOTING + PHASE 2-7 LOGIC TESTS PASSED');

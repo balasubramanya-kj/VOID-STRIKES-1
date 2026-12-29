@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES X — multiplayer + static file server (v2.5.0)
+VOID STRIKES X — multiplayer + static file server (v2.6.0)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -50,7 +50,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 PORT = int(os.environ.get("PORT", "8765"))
 MAX_PLAYERS = 8
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 SEASON = "SEASON 1 \u2014 VOID AWAKENING"
 # Phase 3 online squad modes: host picks at create; Quick Match is FFA only.
 ROOM_MODES = {"ffa": {"max": 8}, "duo": {"max": 4}, "squad": {"max": 8}}
@@ -238,6 +238,24 @@ def clean_name(value):
     return " ".join(name.split()).strip() or "PLAYER"
 
 
+CLAN_COLORS = {"#ff2a1f", "#ffd23f", "#2ee6c8", "#4db8ff",
+               "#b46bff", "#5ee07a", "#ff6fa5", "#ffffff"}
+
+
+def clean_clan_tag(value):
+    return "".join(c for c in str(value or "").upper() if c.isalnum())[:5]
+
+
+def clean_clan_name(value):
+    name = "".join(c for c in str(value or "")[:24] if c not in "<>&\"'")
+    return " ".join(name.split()).strip()
+
+
+def clean_clan_color(value):
+    color = str(value or "").lower()
+    return color if color in CLAN_COLORS else "#ff2a1f"
+
+
 def _clamp_int(value, lo, hi):
     try:
         return max(lo, min(hi, int(float(value))))
@@ -249,7 +267,10 @@ def leaderboard_entries(limit=50):
     ranked = sorted(leaderboard.values(),
                     key=lambda e: (-e["rp"], -e["kills"], -e["wins"], e["name"]))
     return [{"rank": i + 1, "name": e["name"], "rp": e["rp"],
-             "kills": e["kills"], "wins": e["wins"]}
+             "kills": e["kills"], "wins": e["wins"],
+             "clanTag": e.get("clanTag", ""), "clanName": e.get("clanName", ""),
+             "clanColor": e.get("clanColor", "#ff2a1f"),
+             "clanLevel": e.get("clanLevel", 1)}
             for i, e in enumerate(ranked[:limit])]
 
 
@@ -268,6 +289,10 @@ def submit_result(msg, ip, conn_count):
              "rp": _clamp_int(msg.get("rp"), 0, 15000),
              "kills": _clamp_int(msg.get("kills"), 0, 100000),
              "wins": _clamp_int(msg.get("wins"), 0, 10000),
+             "clanTag": clean_clan_tag(msg.get("clanTag")),
+             "clanName": clean_clan_name(msg.get("clanName")),
+             "clanColor": clean_clan_color(msg.get("clanColor")),
+             "clanLevel": _clamp_int(msg.get("clanLevel"), 1, 30),
              "updated": now}
     key = name.upper()
     old = leaderboard.get(key)
