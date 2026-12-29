@@ -177,7 +177,7 @@
     backpack: [['default', 'SIGNATURE'], ['none', 'NONE'], ['small', 'SMALL PACK'], ['large', 'LARGE PACK']],
     vest: [['default', 'SIGNATURE'], ['light', 'LIGHT VEST'], ['heavy', 'HEAVY PLATE']],
     weaponSkin: Object.keys(WEAPON_SKINS).map(function (k) { return [k, WEAPON_SKINS[k].name]; }),
-    emote: [['victory', 'VICTORY RAISE'], ['salute', 'SALUTE'], ['dance', 'VOID DANCE']]
+    emote: [['victory', 'VICTORY RAISE'], ['salute', 'SALUTE'], ['dance', 'VOID DANCE'], ['flex', 'VOID FLEX 🔒 PASS T7']]
   };
   var ANIMATION_STATES = ['idle', 'walk', 'run', 'sprint', 'jump', 'crouch',
                           'shoot', 'reload', 'victory', 'defeat', 'emote'];
@@ -256,9 +256,10 @@
     var key = color + '|' + (rough || 0.85) + '|' + (metal || 0.05) + '|' + (emissive || 0);
     if (!matCache[key]) {
       matCache[key] = new THREE.MeshStandardMaterial({
-        color: color, roughness: rough == null ? 0.85 : rough,
-        metalness: metal == null ? 0.05 : metal,
-        emissive: emissive || 0x000000, emissiveIntensity: emissive ? 0.55 : 0
+        color: color, roughness: rough == null ? 0.82 : rough,
+        metalness: metal == null ? 0.08 : metal,
+        emissive: emissive || 0x000000, emissiveIntensity: emissive ? 0.72 : 0,
+        envMapIntensity: 0.85 // Phase 6 sheen under HD lighting
       });
       var ft = (rough == null || rough >= 0.8) ? getFabricTex() : null;
       if (ft) { matCache[key].bumpMap = ft; matCache[key].bumpScale = 0.06; }
@@ -722,6 +723,14 @@
       P.shRx = -1.15; P.shRz = -0.95; P.elRx = -2.35;  // hand to forehead
       P.shLx = -0.12; P.shLz = 0.16; P.elLx = -0.08;
       P.headX = -0.06; P.torsoX = 0.02;
+    } else if (state === 'emote' && opts.emote === 'flex') {
+      // VOID FLEX (Battle Pass tier 7): double bicep + chest pop
+      var fp = Math.sin(t * 3.2);
+      P.hipY += Math.abs(fp) * 0.04;
+      P.shLx = -0.55; P.shLz = 1.25 + fp * 0.12; P.elLx = -2.45;
+      P.shRx = -0.55; P.shRz = -1.25 - fp * 0.12; P.elRx = -2.45;
+      P.torsoX = -0.10; P.torsoY = fp * 0.18; P.headX = -0.14;
+      P.legLx = 0.18; P.legRx = -0.18; P.kneeL = 0.22; P.kneeR = 0.22;
     } else if (state === 'emote' && opts.emote === 'dance') {
       var dph = t * 6.5;
       P.hipY += Math.abs(Math.sin(dph)) * 0.07;

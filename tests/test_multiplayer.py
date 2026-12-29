@@ -33,7 +33,7 @@ async def main():
     with urllib.request.urlopen(BASE + "/health", timeout=5) as r:
         health = json.loads(r.read())
         assert r.status == 200 and health["status"] == "ok", health
-        assert health["version"] == "2.4.0", health
+        assert health["version"] == "2.5.0", health
         print("PASS /health:", health)
     with urllib.request.urlopen(BASE + "/", timeout=5) as r:
         html = r.read().decode()

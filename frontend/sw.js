@@ -1,17 +1,17 @@
-/* VOID STRIKES X service worker — v2.4.0
+/* VOID STRIKES X service worker — v2.5.0
    App-shell cache for installable/offline play.
    Resilient install: each shell file cached individually so one
    failure can never block SW activation / Chrome install prompt. */
-var CACHE = 'void-strikes-v2.4.0';
+var CACHE = 'void-strikes-v2.5.0';
 var SHELL = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/css/style.css?v=2.4.0',
-  '/js/audio.js?v=2.4.0',
-  '/js/characters.js?v=2.4.0',
-  '/js/game.js?v=2.4.0',
-  '/js/app.js?v=2.4.0',
+  '/css/style.css?v=2.5.0',
+  '/js/audio.js?v=2.5.0',
+  '/js/characters.js?v=2.5.0',
+  '/js/game.js?v=2.5.0',
+  '/js/app.js?v=2.5.0',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',

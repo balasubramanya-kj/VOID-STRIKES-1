@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES X — multiplayer + static file server (v2.4.0)
+VOID STRIKES X — multiplayer + static file server (v2.5.0)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -50,7 +50,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 PORT = int(os.environ.get("PORT", "8765"))
 MAX_PLAYERS = 8
-VERSION = "2.4.0"
+VERSION = "2.5.0"
 SEASON = "SEASON 1 \u2014 VOID AWAKENING"
 # Phase 3 online squad modes: host picks at create; Quick Match is FFA only.
 ROOM_MODES = {"ffa": {"max": 8}, "duo": {"max": 4}, "squad": {"max": 8}}
@@ -206,7 +206,7 @@ CUSTOM_OPTIONS = {
     "vest": {"default", "light", "heavy"},
     "weaponSkin": {"void", "gold", "crimson", "frost", "toxic", "carbon",
                    "neon", "magma", "royalvoid", "spectre"},
-    "emote": {"victory", "salute", "dance"},
+    "emote": {"victory", "salute", "dance", "flex"},
 }
 CUSTOM_DEFAULTS = {"outfit": "signature", "mask": "default", "helmet": "default",
                    "gloves": "black", "boots": "black", "backpack": "default",

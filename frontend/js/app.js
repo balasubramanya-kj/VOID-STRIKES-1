@@ -1,5 +1,5 @@
 /* VOID STRIKES X — lobby, profile, character selection/customization,
-   settings, multiplayer client (v2.4 missions + day/night weather + WRAITH + MVP) */
+   settings, multiplayer client (v2.5 Smooth+HD+Polish + Battle Pass) */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
@@ -45,13 +45,17 @@
     invertY: false, mute: false,
     difficulty: 'normal', gyro: 'off', gyroSens: 1, gyroInvertY: false,
     autoFire: false, showFps: true, btnSize: 100, btnOpacity: 92,
-    leftHand: false, submitLeaderboard: true, weatherCycle: true });
+    leftHand: false, submitLeaderboard: true, weatherCycle: true,
+    lowEnd: false, hdEffects: 'auto' });
   /* v1.7: old stored settings have no graphics key -> Auto (smooth) */
   if (!settings.graphics) settings.graphics = 'auto';
   if (!settings.fpsTarget) settings.fpsTarget = 60;
   if (!settings.resolution) settings.resolution = 100;
   if (settings.submitLeaderboard == null) settings.submitLeaderboard = true;
   if (settings.weatherCycle == null) settings.weatherCycle = true;
+  if (settings.lowEnd == null) settings.lowEnd = false;
+  if (!settings.hdEffects) settings.hdEffects = 'auto';
+  if (!settings.graphics) settings.graphics = 'auto'; // Auto default
   function saveProfile() { try { localStorage.setItem('vs1_profile', JSON.stringify(profile)); } catch (e) {} }
   function saveSettings() { try { localStorage.setItem('vs1_settings', JSON.stringify(settings)); } catch (e) {} }
   function character() { return window.VSCharacters.byId(profile.character); }
@@ -80,6 +84,7 @@
     if (!CHARACTERS.some(function (c) { return c.id === profile.character; }) ||
         profile.unlocked.indexOf(profile.character) < 0) profile.character = 'raven';
     if (window.VSMissions) window.VSMissions.ensure(profile);
+    if (window.VSBattlePass) window.VSBattlePass.ensure(profile);
     saveProfile();
   })();
   function level() { return Math.floor(profile.xp / 500) + 1; }
@@ -100,8 +105,10 @@
   function renderProfile() {
     $('profileName').textContent = profile.name;
     var rk = rank();
+    var passTitle = profile.pass && profile.pass.title;
     $('profileLevel').innerHTML = 'LVL ' + level() + ' · <span style="color:' + rk.color + '">' +
-      rk.icon + ' ' + rk.name.toUpperCase() + ' · ' + rk.rp + ' RP</span>';
+      rk.icon + ' ' + rk.name.toUpperCase() + ' · ' + rk.rp + ' RP</span>' +
+      (passTitle ? ' · <span style="color:#ffd23f">🎟 ' + passTitle + '</span>' : '');
     $('profileAvatar').textContent = (profile.name || 'P').charAt(0).toUpperCase();
     $('profileAvatar').style.background = 'linear-gradient(135deg,' + character().css + ',#111)';
     if ($('coinCount')) $('coinCount').textContent = profile.coins;
@@ -348,6 +355,8 @@
     $('setLeftHand').checked = !!settings.leftHand;
     if ($('setSubmitLeaderboard')) $('setSubmitLeaderboard').checked = settings.submitLeaderboard !== false;
     if ($('setWeatherCycle')) $('setWeatherCycle').checked = settings.weatherCycle !== false;
+    if ($('setLowEnd')) $('setLowEnd').checked = !!settings.lowEnd;
+    if ($('setHdEffects')) $('setHdEffects').value = settings.hdEffects || 'auto';
     applyTouchSettings();
     var labels = function () {
       $('sensVal').textContent = '×' + Number(settings.sensitivity).toFixed(1);
@@ -455,6 +464,14 @@
       settings.weatherCycle = $('setWeatherCycle').checked; saveSettings();
       window.VSAudio.unlock(); window.VSAudio.uiConfirm();
     });
+    if ($('setLowEnd')) $('setLowEnd').addEventListener('change', function () {
+      settings.lowEnd = $('setLowEnd').checked; saveSettings();
+      window.VSAudio.unlock(); window.VSAudio.uiConfirm();
+    });
+    if ($('setHdEffects')) $('setHdEffects').addEventListener('change', function () {
+      settings.hdEffects = $('setHdEffects').value; saveSettings();
+      window.VSAudio.unlock(); window.VSAudio.uiConfirm();
+    });
     $('resetStatsBtn').addEventListener('click', function () {
       if (!confirm('Reset your VOID STRIKES X profile, stats and selections?')) return;
       profile = { name: 'PLAYER', xp: 0, kills: 0, matches: 0, wins: 0, rp: 0,
@@ -464,8 +481,9 @@
       viewIndex = CHARACTERS.findIndex(function (c) { return c.id === 'raven'; });
       saveProfile(); $('setName').value = profile.name;
       if (window.VSMissions) window.VSMissions.ensure(profile);
+      if (window.VSBattlePass) window.VSBattlePass.ensure(profile);
       saveProfile();
-      renderCards(); renderProfile(); renderCharacterScreen(); renderMissions();
+      renderCards(); renderProfile(); renderCharacterScreen(); renderMissions(); renderBattlePass();
     });
   }
 
@@ -532,7 +550,11 @@
       profile.mastery[matchCharacterId] = mst;
       var missionsDone = window.VSMissions
         ? window.VSMissions.applyResult(profile, result) : [];
-      saveProfile(); renderProfile(); renderMissions();
+      var passGain = window.VSBattlePass
+        ? window.VSBattlePass.addXp(profile,
+            window.VSBattlePass.matchXp(result) + missionsDone.length * 15)
+        : null;
+      saveProfile(); renderProfile(); renderMissions(); renderBattlePass();
       showRpResult(rpChange, result);
       if (missionsDone.length) {
         var mbox = $('endStats');
@@ -545,6 +567,19 @@
               return m.name + ' (🪙' + m.coins + ' +' + m.rp + ' RP)';
             }).join(' · ') + ' — claim in lobby MISSIONS</span>';
           mbox.appendChild(mel);
+        }
+      }
+      if (passGain && passGain.gained) {
+        var pbox = $('endStats');
+        if (pbox) {
+          var pel = document.createElement('div');
+          pel.className = 'stat-box mission-done';
+          pel.innerHTML = '<b>🎟 +' + passGain.gained + ' PASS XP</b><span>' +
+            'Battle Pass Tier ' + passGain.afterTier + ' / 20' +
+            (passGain.claimable.length
+              ? ' · ' + passGain.claimable.length + ' reward(s) ready to claim in lobby'
+              : ' · keep playing to climb') + '</span>';
+          pbox.appendChild(pel);
         }
       }
       submitLeaderboard();
@@ -562,7 +597,7 @@
     onQuit: function () {
       $('gameWrap').classList.add('hidden');
       $('lobby').classList.remove('hidden');
-      bgRunning = true; animateBg(); renderProfile(); renderMissions();
+      bgRunning = true; animateBg(); renderProfile(); renderMissions(); renderBattlePass();
     }
   });
 
@@ -805,6 +840,49 @@
   }
 
 
+  /* ---------- Phase 6 Battle Pass Season 1 ---------- */
+  function renderBattlePass() {
+    if (!window.VSBattlePass || !$('passGrid')) return;
+    var pass = window.VSBattlePass.ensure(profile);
+    var tier = window.VSBattlePass.tierFor(pass.xp);
+    var claimable = window.VSBattlePass.claimable(profile);
+    var inTier = tier >= 20 ? 100 : pass.xp - tier * window.VSBattlePass.XP_PER_TIER;
+    if ($('passTierLabel')) $('passTierLabel').textContent = 'TIER ' + tier + ' / 20';
+    if ($('passFill')) $('passFill').style.width = inTier + '%';
+    if ($('passXpLabel')) $('passXpLabel').textContent = tier >= 20
+      ? pass.xp + ' XP · MAX TIER'
+      : inTier + ' / 100 XP to Tier ' + (tier + 1) + ' · ' + pass.xp + ' XP total';
+    if ($('passClaimable')) $('passClaimable').textContent = claimable.length
+      ? '🎁 ' + claimable.length + ' PASS REWARD' + (claimable.length > 1 ? 'S' : '') + ' READY' : '';
+    $('passGrid').innerHTML = window.VSBattlePass.REWARDS.map(function (r) {
+      var claimed = pass.claimed.indexOf(r.tier) >= 0;
+      var ready = !claimed && r.tier <= tier;
+      var btn = claimed
+        ? '<button class="btn-mini pass-claim" disabled>✓ CLAIMED</button>'
+        : ready
+          ? '<button class="btn-mini pass-claim ready" data-pass-tier="' + r.tier + '">CLAIM</button>'
+          : '<button class="btn-mini pass-claim" disabled>🔒 ' + (r.tier * 100) + ' XP</button>';
+      return '<div class="pass-card' + (ready ? ' ready' : claimed ? ' claimed' : ' locked') + '">' +
+        '<div class="pass-tier">TIER ' + r.tier + '</div>' +
+        '<div class="pass-reward">' + r.label + '</div>' + btn + '</div>';
+    }).join('');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-pass-tier]'), function (btn) {
+      btn.onclick = function () {
+        var reward = window.VSBattlePass.claim(profile,
+          Number(btn.getAttribute('data-pass-tier')));
+        if (!reward) { renderBattlePass(); return; }
+        saveProfile(); renderProfile(); renderBattlePass(); renderCards();
+        window.VSAudio.unlock(); window.VSAudio.uiConfirm();
+        var msg = $('passMsg');
+        if (msg) msg.textContent = '🎟 Claimed Tier ' + reward.tier + ': ' + reward.label +
+          '. Balance: 🪙' + profile.coins +
+          (reward.title ? ' · Title equipped: ' + reward.title : '') +
+          (reward.skin ? ' · Skin unlocked in ARMORY / Customize' : '') +
+          (reward.emote ? ' · Emote unlocked in Operators → Customize → EMOTE' : '');
+      };
+    });
+  }
+
   /* ---------- Phase 5 daily / weekly missions ---------- */
   function escapeHtmlMission(s) {
     return String(s).replace(/[&<>"]/g, function (c) {
@@ -846,11 +924,16 @@
         var reward = window.VSMissions.claim(profile,
           btn.getAttribute('data-claim-scope'), btn.getAttribute('data-claim-id'));
         if (!reward) { renderMissions(); return; }
-        saveProfile(); renderProfile(); renderMissions();
+        var scope = btn.getAttribute('data-claim-scope');
+        var pg = window.VSBattlePass
+          ? window.VSBattlePass.addXp(profile, scope === 'weekly' ? 60 : 25) : null;
+        saveProfile(); renderProfile(); renderMissions(); renderBattlePass();
         window.VSAudio.unlock(); window.VSAudio.uiConfirm();
         var msg = $('missionMsg');
         if (msg) msg.textContent = '🎁 Claimed ' + reward.name + ' — +🪙' +
-          reward.coins + ' coins, +' + reward.rp + ' RP. Balance: 🪙' +
+          reward.coins + ' coins, +' + reward.rp + ' RP' +
+          (pg ? ', +🎟' + pg.gained + ' Pass XP (Tier ' + pg.afterTier + ')' : '') +
+          '. Balance: 🪙' +
           profile.coins + ' · ' + profile.rp + ' RP (' + rank().name + ').';
         submitLeaderboard();
       };
@@ -1622,16 +1705,26 @@
     var ch = viewed(), custom = customFor(ch.id);
     $('customOptions').innerHTML = window.VSCharacters.OPTIONS[customTab].map(function (o) {
       var locked = customTab === 'weaponSkin' && !skinUnlocked(o[0]);
+      var emoteLocked = customTab === 'emote' && o[0] === 'flex' &&
+        !(profile.pass && profile.pass.emotes &&
+          profile.pass.emotes.indexOf('flex') >= 0);
       var price = locked ? window.VSCharacters.WEAPON_SKINS[o[0]].price : 0;
       return '<button class="custom-opt' + (custom[customTab] === o[0] ? ' selected' : '') +
         '" data-opt="' + o[0] + '">' + swatchFor(customTab, o[0]) + o[1] +
-        (locked ? ' 🔒🪙' + price : '') + '</button>';
+        (locked ? ' 🔒🪙' + price : emoteLocked ? ' 🔒' : '') + '</button>';
     }).join('');
     Array.prototype.forEach.call(document.querySelectorAll('[data-opt]'), function (el) {
       el.addEventListener('click', function () {
         if (customTab === 'weaponSkin' && !skinUnlocked(el.getAttribute('data-opt'))) {
           window.VSAudio.unlock(); window.VSAudio.click();
-          charMsg('🔒 Locked skin — unlock it with coins in the ARMORY.', true);
+          charMsg('🔒 Locked skin — unlock it with coins in the ARMORY, or earn it in the Battle Pass.', true);
+          return;
+        }
+        if (customTab === 'emote' && el.getAttribute('data-opt') === 'flex' &&
+            !(profile.pass && profile.pass.emotes &&
+              profile.pass.emotes.indexOf('flex') >= 0)) {
+          window.VSAudio.unlock(); window.VSAudio.click();
+          charMsg('🔒 VOID FLEX unlocks at Battle Pass Tier 7 (PLAY screen).', true);
           return;
         }
         var c = customFor(ch.id);
@@ -1699,7 +1792,7 @@
     window.VSAudio.unlock(); window.VSAudio.setSettings(settings);
   }, { once: true });
   window.VSAudio.setSettings(settings);
-  renderCards(); renderProfile(); renderMissions(); bindSettings(); drawMapPreview(); animateBg(); fetchLeaderboard();
+  renderCards(); renderProfile(); renderMissions(); renderBattlePass(); bindSettings(); drawMapPreview(); animateBg(); fetchLeaderboard();
 
   /* App shortcuts: ?go=modes|multiplayer|characters opens that panel. */
   (function () {

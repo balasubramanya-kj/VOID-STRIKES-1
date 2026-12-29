@@ -1,4 +1,4 @@
-/* VOID STRIKES X — Three.js third-person shooter engine (v2.4 Phase 5: missions, day/night + weather, WRAITH, MVP)
+/* VOID STRIKES X — Three.js third-person shooter engine (v2.5 Phase 6: Smooth+HD+Polish, Battle Pass)
    All geometry is procedural (primitives). No copyrighted assets.
    Modes: br | tdm | survival | zombie | training | multiplayer        */
 (function () {
@@ -450,6 +450,142 @@
     weekKey: missionWeekKey, ensure: ensureMissions,
     applyResult: applyMissionResult, claim: claimMission };
 
+  /* ---- Phase 6 performance profile (pure, unit-tested) ----
+     One source of truth for draw-call / particle / LOD budgets.
+     Auto quality is the default; HD glow is quality-gated and
+     low on touch; Low-End mode is an explicit extra cut. */
+  function perfProfile(settings, touch) {
+    settings = settings || {};
+    var gfx = settings.graphics || 'auto';
+    var lowEnd = !!settings.lowEnd || gfx === 'low';
+    var hdSetting = settings.hdEffects || 'auto';
+    var hd = hdSetting === 'off' || lowEnd ? 0 :
+             hdSetting === 'on' ? (touch ? 1 : 2) :
+             touch ? (gfx === 'high' ? 1 : 1) : (gfx === 'medium' ? 1 : 2);
+    if (touch && gfx === 'auto') hd = 1; // glow sprites only, no post chain
+    var prof = {
+      gfx: gfx, touch: !!touch, lowEnd: lowEnd, hd: hd,
+      dprCap: touch ? (gfx === 'high' ? 1.2 : gfx === 'medium' ? 1.1 : 1.0)
+                    : (gfx === 'high' ? 2 : gfx === 'medium' ? 1.5 : 1.5),
+      particleCap: touch ? 14 : 42,
+      detailDist: touch ? 7 : 26, midDist: touch ? 16 : 40,
+      dynMin: touch ? 0.55 : 0.6, dynReact: 0.4,
+      shadowSize: touch ? (gfx === 'high' ? 512 : 0)
+                        : (gfx === 'high' ? 2048 : gfx === 'medium' ? 1024 : 1024),
+      rainPoints: touch ? 260 : 700, stars: touch ? 120 : 420,
+      windowSkip: touch ? 0.82 : 0.45, far: touch ? 125 : 185,
+      hudMs: 100, groundTex: 512
+    };
+    if (lowEnd) {
+      prof.dprCap = touch ? 0.75 : 1; prof.particleCap = touch ? 8 : 18;
+      prof.detailDist = touch ? 5 : 14; prof.midDist = touch ? 11 : 24;
+      prof.dynMin = 0.5; prof.dynReact = 0.3; prof.shadowSize = 0;
+      prof.rainPoints = touch ? 140 : 300; prof.stars = touch ? 70 : 160;
+      prof.windowSkip = touch ? 0.92 : 0.75; prof.far = touch ? 105 : 150;
+      prof.hudMs = 150; prof.groundTex = 256; prof.hd = 0;
+    }
+    return prof;
+  }
+  /* Dynamic-resolution step: react in 0.4s (was 0.75s), bigger cut
+     when badly over budget, slow climb back to avoid oscillation. */
+  function dynStep(scale, frameMs, targetMs, dynMin) {
+    var next = scale;
+    if (frameMs > targetMs * 1.25) next -= 0.12;
+    else if (frameMs > targetMs * 1.10) next -= 0.07;
+    else if (frameMs < targetMs * 0.78) next += 0.04;
+    return Math.max(dynMin == null ? 0.55 : dynMin, Math.min(1, next));
+  }
+  function frameStats(samples) {
+    var a = (samples || []).filter(function (v) { return v > 0 && isFinite(v); })
+      .slice().sort(function (x, y) { return x - y; });
+    if (!a.length) return { avg: 0, p95: 0, max: 0, fps: 0, count: 0 };
+    var sum = a.reduce(function (t, v) { return t + v; }, 0);
+    var avg = sum / a.length;
+    return { avg: avg, p95: a[Math.min(a.length - 1, Math.floor(a.length * 0.95))],
+             max: a[a.length - 1], fps: avg ? 1000 / avg : 0, count: a.length };
+  }
+  window.VSPerf = { profile: perfProfile, dynStep: dynStep, frameStats: frameStats };
+
+  /* ---- Phase 6 Battle Pass Season 1 (pure, unit-tested) ----
+     20 free tiers, 100 XP each. XP from matches + mission claims.
+     Rewards: coins, premium skins, FLEX emote, lobby titles.
+     Persisted in profile.pass {xp, claimed[], title, emotes[]}. */
+  var PASS_XP_PER_TIER = 100;
+  var PASS_REWARDS = [
+    { coins: 100 }, { coins: 150 }, { skin: 'neon', label: 'NEON PULSE skin' },
+    { coins: 200 }, { title: 'VOID ROOKIE' }, { coins: 250 },
+    { emote: 'flex', label: 'VOID FLEX emote' }, { coins: 300 },
+    { skin: 'magma', label: 'MAGMA CORE skin' }, { title: 'VOID HUNTER', coins: 150 },
+    { coins: 350 }, { coins: 400 }, { skin: 'royalvoid', label: 'ROYAL VOID skin' },
+    { coins: 450 }, { title: 'VOID ELITE', coins: 200 }, { coins: 500 },
+    { skin: 'spectre', label: 'SPECTRE skin' }, { coins: 650 },
+    { coins: 800 }, { title: 'GRAND VOID', coins: 1000 }
+  ].map(function (r, i) {
+    r.tier = i + 1;
+    r.label = r.label || (r.title ? '“' + r.title + '” title' +
+      (r.coins ? ' + 🪙' + r.coins : '') : '🪙' + r.coins + ' coins');
+    return r;
+  });
+  function ensurePass(profile) {
+    profile = profile || {};
+    var p = profile.pass;
+    if (!p || typeof p !== 'object') p = profile.pass = {};
+    p.xp = Math.max(0, Math.min(PASS_XP_PER_TIER * 20, Math.floor(p.xp || 0)));
+    if (!Array.isArray(p.claimed)) p.claimed = [];
+    p.claimed = p.claimed.filter(function (t, i, a) {
+      return t >= 1 && t <= 20 && a.indexOf(t) === i;
+    }).map(function (t) { return Math.floor(t); });
+    if (!Array.isArray(p.emotes)) p.emotes = [];
+    if (typeof p.title !== 'string') p.title = '';
+    return p;
+  }
+  function passTier(xp) {
+    return Math.max(0, Math.min(20, Math.floor(Math.max(0, xp || 0) / PASS_XP_PER_TIER)));
+  }
+  function passMatchXp(result) {
+    result = result || {};
+    var xp = 20 + Math.min(60, Math.max(0, Math.floor(result.kills || 0)) * 4) +
+      (result.won ? 40 : 0) +
+      Math.min(30, Math.max(0, Math.floor(result.headshots || 0)) * 3) +
+      Math.min(20, Math.max(0, Math.floor(result.revives || 0)) * 10);
+    if (result.mode === 'br' && result.placement)
+      xp += Math.max(0, 9 - Math.min(8, result.placement)) * 5;
+    return Math.min(180, xp);
+  }
+  function addPassXp(profile, amount) {
+    var p = ensurePass(profile), before = passTier(p.xp);
+    var gained = Math.max(0, Math.floor(amount || 0));
+    p.xp = Math.min(PASS_XP_PER_TIER * 20, p.xp + gained);
+    var after = passTier(p.xp);
+    return { gained: gained, xp: p.xp, beforeTier: before, afterTier: after,
+             claimable: claimablePassTiers(profile) };
+  }
+  function claimablePassTiers(profile) {
+    var p = ensurePass(profile), tier = passTier(p.xp), out = [];
+    for (var t = 1; t <= tier; t++) if (p.claimed.indexOf(t) < 0) out.push(t);
+    return out;
+  }
+  function claimPass(profile, tier) {
+    var p = ensurePass(profile);
+    tier = Math.floor(tier || 0);
+    if (tier < 1 || tier > 20 || tier > passTier(p.xp) ||
+        p.claimed.indexOf(tier) >= 0) return null;
+    var r = PASS_REWARDS[tier - 1];
+    p.claimed.push(tier);
+    if (r.coins) profile.coins = Math.max(0, Math.floor(profile.coins || 0)) + r.coins;
+    if (r.skin) {
+      if (!Array.isArray(profile.unlockedSkins)) profile.unlockedSkins = [];
+      if (profile.unlockedSkins.indexOf(r.skin) < 0) profile.unlockedSkins.push(r.skin);
+    }
+    if (r.emote && p.emotes.indexOf(r.emote) < 0) p.emotes.push(r.emote);
+    if (r.title) p.title = r.title;
+    return { tier: tier, label: r.label, coins: r.coins || 0,
+             skin: r.skin || null, emote: r.emote || null, title: r.title || null };
+  }
+  window.VSBattlePass = { XP_PER_TIER: PASS_XP_PER_TIER, REWARDS: PASS_REWARDS,
+    ensure: ensurePass, tierFor: passTier, matchXp: passMatchXp,
+    addXp: addPassXp, claimable: claimablePassTiers, claim: claimPass };
+
   /* ---- Phase 5 day/night + weather (pure, unit-tested) ---- */
   function weatherForRoll(r) {
     var x = clamp01(r == null ? Math.random() : r);
@@ -710,10 +846,11 @@
   function applyLod(rig, dist) {
     if (!rig._detailMeshes) tagDetailMeshes(rig);
     var touch = isTouch(), step = S ? S.qualStep : 0;
-    var hideDetail = touch ? (dist > 9 || step >= 1)
-                           : (dist > 26 || (step >= 1 && dist > 13) || step >= 2);
-    var hideMid = touch ? (dist > 20 || step >= 2)
-                        : (dist > 40 || step >= 3);
+    var perf = (S && S.perf) || perfProfile({}, touch);
+    var hideDetail = dist > perf.detailDist || step >= 2 ||
+      (step >= 1 && dist > perf.detailDist * 0.6);
+    var hideMid = dist > perf.midDist || step >= 3 ||
+      (step >= 2 && dist > perf.midDist * 0.6);
     var key = (hideDetail ? 1 : 0) + (hideMid ? 2 : 0);
     if (rig._lodKey === key) return;
     rig._lodKey = key;
@@ -721,6 +858,27 @@
     rig._midMeshes.forEach(function (m) { m.visible = !hideMid; });
   }
 
+  var _glowTex = null;
+  function glowTexture() {
+    if (_glowTex) return _glowTex;
+    var c = document.createElement('canvas'); c.width = c.height = 128;
+    var x = c.getContext('2d');
+    var g = x.createRadialGradient(64, 64, 2, 64, 64, 64);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.25, 'rgba(255,220,170,.75)');
+    g.addColorStop(0.6, 'rgba(255,140,60,.22)');
+    g.addColorStop(1, 'rgba(255,80,20,0)');
+    x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+    _glowTex = new THREE.CanvasTexture(c);
+    return _glowTex;
+  }
+  function glowSprite(color, scale, opacity) {
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(),
+      color: color, transparent: true, opacity: opacity == null ? 0.8 : opacity,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
+    sp.scale.setScalar(scale);
+    return sp;
+  }
   function textSprite(text, color) {
     var c = document.createElement('canvas'); c.width = 256; c.height = 56;
     var x = c.getContext('2d');
@@ -742,8 +900,9 @@
 
   /* ---------------- world ---------------- */
   function groundTexture(zombie) {
-    var c = document.createElement('canvas'); c.width = c.height = 512;
-    var x = c.getContext('2d');
+    var c = document.createElement('canvas');
+    c.width = c.height = (S && S.perf && S.perf.groundTex) || 512;
+    var x = c.getContext('2d'); x.scale(c.width / 512, c.height / 512);
     x.fillStyle = zombie ? '#141a12' : '#19191e'; x.fillRect(0, 0, 512, 512);
     for (var i = 0; i < 900; i++) {
       x.fillStyle = 'rgba(255,255,255,' + (Math.random() * 0.05) + ')';
@@ -762,18 +921,21 @@
     var zombie = mode === 'zombie';
     scene = new THREE.Scene();
     scene.background = new THREE.Color(zombie ? 0x0a120a : 0x0b0b12);
-    scene.fog = new THREE.Fog(zombie ? 0x0d140d : 0x14101c, isTouch() ? 34 : 42, isTouch() ? 125 : 185);
+    var perf = S.perf || perfProfile(S.settings, isTouch()); S.perf = perf;
+    scene.fog = new THREE.Fog(zombie ? 0x0d140d : 0x14101c, isTouch() ? 34 : 42, perf.far);
     /* gradient sky dome + stars (cheap, one draw call each) */
     (function () {
       var c = document.createElement('canvas'); c.width = 4; c.height = 256;
       var x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 256);
       if (zombie) { gr.addColorStop(0, '#050a05'); gr.addColorStop(0.55, '#0d1a0c'); gr.addColorStop(1, '#1d3316'); }
-      else { gr.addColorStop(0, '#05050e'); gr.addColorStop(0.55, '#171126'); gr.addColorStop(1, '#3d0f14'); }
+      else { gr.addColorStop(0, '#05050e'); gr.addColorStop(0.38, '#101a38');
+             gr.addColorStop(0.62, '#241536'); gr.addColorStop(0.85, '#4a1420');
+             gr.addColorStop(1, '#6e1c16'); } // Phase 6 richer HD gradient
       x.fillStyle = gr; x.fillRect(0, 0, 4, 256);
-      var sky = new THREE.Mesh(new THREE.SphereGeometry(260, 20, 14),
+      var sky = new THREE.Mesh(new THREE.SphereGeometry(260, perf.lowEnd ? 12 : 24, perf.lowEnd ? 8 : 16),
         new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.BackSide, fog: false }));
       scene.add(sky); S.skyMesh = sky;
-      var n = isTouch() ? 160 : 420, pts = new Float32Array(n * 3);
+      var n = perf.stars, pts = new Float32Array(n * 3);
       for (var i = 0; i < n; i++) {
         var th = Math.random() * Math.PI * 2, ph = Math.random() * Math.PI * 0.42;
         pts[i * 3] = Math.cos(th) * Math.cos(ph) * 240;
@@ -789,9 +951,9 @@
     scene.add(S.hemiLight);
     var sun = new THREE.DirectionalLight(zombie ? 0xbfff9a : 0xffe2d0, 1.15);
     sun.position.set(40, 60, 25);
-    if (S.settings.quality === 'high') {
+    if (perf.shadowSize > 0) {
       sun.castShadow = true;
-      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.mapSize.set(perf.shadowSize, perf.shadowSize);
       sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
       sun.shadow.camera.top = 60; sun.shadow.camera.bottom = -60;
     }
@@ -807,6 +969,12 @@
     var moon = new THREE.Mesh(new THREE.SphereGeometry(6, 20, 20),
       new THREE.MeshBasicMaterial({ color: zombie ? 0xc6ffb0 : 0xffd9d4 }));
     moon.position.set(-70, 62, -110); scene.add(moon);
+    if (perf.hd > 0) {
+      var moonGlow = glowSprite(zombie ? 0x9dff7a : 0xffb59a, 34, 0.5);
+      moonGlow.position.copy(moon.position); scene.add(moonGlow);
+      S.sunGlow = glowSprite(0xffc98a, perf.hd > 1 ? 58 : 40, 0.75);
+      S.sunGlow.position.set(120, 95, 55); scene.add(S.sunGlow);
+    } else S.sunGlow = null;
     var wallMat = new THREE.MeshLambertMaterial({ color: 0x141418 });
     var trimMat = new THREE.MeshBasicMaterial({ color: zombie ? 0x3fae2a : 0xe10600 });
     [[0, -ARENA - 2, ARENA * 2 + 6, 2], [0, ARENA + 2, ARENA * 2 + 6, 2],
@@ -818,7 +986,7 @@
     });
 
     S.obstacleMeshes = [];
-    var windowXforms = [], treeSpots = [], rockSpots = [];
+    var windowXforms = [], treeSpots = [], rockSpots = [], trimXforms = [];
     OBSTACLES.forEach(function (o, i) {
       var kind = o[5];
       if (kind === 'tree') { treeSpots.push(o); return; } // instanced below
@@ -832,23 +1000,31 @@
       m.position.set(o[0], o[4] / 2, o[1]);
       m.castShadow = true; m.receiveShadow = true;
       m.userData.obstacle = o; scene.add(m); S.obstacleMeshes.push(m);
-      if (kind === 'building' || kind === 'warehouse') { // lit windows + roof trim
-        var trim = new THREE.Mesh(new THREE.BoxGeometry(o[2] + 0.15, 0.22, o[3] + 0.15), trimMat);
-        trim.position.set(o[0], o[4] + 0.1, o[1]); scene.add(trim);
+      if (kind === 'building' || kind === 'warehouse') { // lit windows + roof trim (instanced below)
+        if (!perf.lowEnd) trimXforms.push([o[0], o[4] + 0.1, o[1], o[2] + 0.15, 0.22, o[3] + 0.15]);
         for (var wy = 2; wy < o[4] - 1; wy += 2.2) {
           for (var wx = -o[2] / 2 + 1.4; wx < o[2] / 2 - 0.6; wx += 2.4) {
-            if (Math.random() < (isTouch() ? 0.78 : 0.45)) continue;
+            if (Math.random() < perf.windowSkip) continue;
             windowXforms.push([o[0] + wx, wy, o[1] + o[3] / 2 + 0.03, 0]);
             if (Math.random() < 0.6)
               windowXforms.push([o[0] + wx, wy, o[1] - o[3] / 2 - 0.03, Math.PI]);
           }
         }
       }
-      if (kind === 'crate') { // hazard trim so landable crates read clearly
-        var ct = new THREE.Mesh(new THREE.BoxGeometry(o[2] + 0.08, 0.1, o[3] + 0.08), trimMat);
-        ct.position.set(o[0], o[4] - 0.05, o[1]); scene.add(ct);
-      }
+      if (kind === 'crate' && !perf.lowEnd) // hazard trim (instanced)
+        trimXforms.push([o[0], o[4] - 0.05, o[1], o[2] + 0.08, 0.1, o[3] + 0.08]);
     });
+    /* Phase 6: ALL roof/crate trims = ONE InstancedMesh */
+    if (trimXforms.length) {
+      var trimInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), trimMat, trimXforms.length);
+      var tm4 = new THREE.Matrix4(), tq = new THREE.Quaternion(),
+          ts = new THREE.Vector3(), tp = new THREE.Vector3();
+      trimXforms.forEach(function (t, ti) {
+        tp.set(t[0], t[1], t[2]); ts.set(t[3], t[4], t[5]);
+        tm4.compose(tp, tq, ts); trimInst.setMatrixAt(ti, tm4);
+      });
+      trimInst.instanceMatrix.needsUpdate = true; scene.add(trimInst);
+    }
     /* v1.7: ALL lit windows = ONE InstancedMesh (was 60-140 draw calls) */
     if (windowXforms.length) {
       var winInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.8, 1.0),
@@ -891,23 +1067,42 @@
     if (mode === 'br') {
       /* ring roads + river + bridge deck + district signs (flat, cheap) */
       var roadMat = new THREE.MeshLambertMaterial({ color: 0x1b1b20 });
-      [[0, -52, 118, 7], [0, 52, 118, 7], [-52, 0, 7, 118], [52, 0, 7, 118],
-       [0, 0, 118, 6], [0, 0, 6, 118]].forEach(function (r) {
-        var road = new THREE.Mesh(new THREE.PlaneGeometry(r[2], r[3]), roadMat);
-        road.rotation.x = -Math.PI / 2; road.position.set(r[0], 0.02, r[1]);
-        scene.add(road);
+      var roadList = [[0, -52, 118, 7], [0, 52, 118, 7], [-52, 0, 7, 118], [52, 0, 7, 118],
+       [0, 0, 118, 6], [0, 0, 6, 118]];
+      var roadInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), roadMat, roadList.length);
+      var rm4 = new THREE.Matrix4(), rq2 = new THREE.Quaternion()
+          .setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0)),
+          rs2 = new THREE.Vector3(), rp2 = new THREE.Vector3();
+      roadList.forEach(function (r, ri) {
+        rp2.set(r[0], 0.02, r[1]); rs2.set(r[2], r[3], 1);
+        rm4.compose(rp2, rq2, rs2); roadInst.setMatrixAt(ri, rm4);
       });
+      roadInst.instanceMatrix.needsUpdate = true; scene.add(roadInst);
       var river = new THREE.Mesh(new THREE.PlaneGeometry(RIVER.x1 - RIVER.x0, RIVER.z1 - RIVER.z0),
         new THREE.MeshLambertMaterial({ color: 0x14425e, emissive: 0x0a2a44, emissiveIntensity: 0.7,
           transparent: true, opacity: 0.92 }));
       river.rotation.x = -Math.PI / 2;
       river.position.set((RIVER.x0 + RIVER.x1) / 2, 0.04, (RIVER.z0 + RIVER.z1) / 2);
-      scene.add(river);
+      scene.add(river); S.riverMesh = river;
+      /* Phase 6 fake river reflection: additive glint strips (1 mesh) */
+      if (perf.hd > 0) {
+        var glintGeo = new THREE.BufferGeometry(), gp = [];
+        for (var gi = 0; gi < 26; gi++)
+          gp.push(RIVER.x0 + 2 + (gi * 1.37) % (RIVER.x1 - RIVER.x0 - 4),
+                  0.09, RIVER.z0 + 0.7 + (gi * 0.83) % (RIVER.z1 - RIVER.z0 - 1.4));
+        glintGeo.setAttribute('position',
+          new THREE.BufferAttribute(new Float32Array(gp), 3));
+        S.riverGlints = new THREE.Points(glintGeo, new THREE.PointsMaterial({
+          map: glowTexture(), color: 0x9fd8ff, size: 1.6, transparent: true,
+          opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false }));
+        scene.add(S.riverGlints);
+      } else S.riverGlints = null;
       var deck = new THREE.Mesh(new THREE.BoxGeometry(17, 0.14, 6.4),
         new THREE.MeshLambertMaterial({ color: 0x4a3421 }));
       deck.position.set(52, 0.07, 49); scene.add(deck);
       BR_DISTRICTS.forEach(function (d) {
         if (d.x === 0 && d.z === 0) return;
+        if (perf.lowEnd) return; // fewer props/textures on low-end
         var sign = textSprite(d.name, '#ffd23f');
         sign.scale.set(11, 2.6, 1); sign.position.set(d.x, 9.5, d.z);
         scene.add(sign);
@@ -925,6 +1120,19 @@
       lm.makeTranslation(lp[0], 5.5, lp[1]); headInst.setMatrixAt(li, lm);
     });
     scene.add(poleInst); scene.add(headInst); S.lampHeads = headInst;
+    if (perf.hd > 0) { // bloom-like lamp glow: ONE additive Points draw
+      var lp2 = new Float32Array(lampSpots.length * 3);
+      lampSpots.forEach(function (lp, li) {
+        lp2[li * 3] = lp[0]; lp2[li * 3 + 1] = 5.5; lp2[li * 3 + 2] = lp[1];
+      });
+      var lg = new THREE.BufferGeometry();
+      lg.setAttribute('position', new THREE.BufferAttribute(lp2, 3));
+      S.lampGlow = new THREE.Points(lg, new THREE.PointsMaterial({
+        map: glowTexture(), color: zombie ? 0x7dff5e : 0xffc46b,
+        size: perf.hd > 1 ? 4.2 : 3.0, transparent: true, opacity: 0.4,
+        blending: THREE.AdditiveBlending, depthWrite: false }));
+      scene.add(S.lampGlow);
+    } else S.lampGlow = null;
   }
 
   /* ---- Phase 5 day/night + weather runtime (BR only) ----
@@ -940,7 +1148,7 @@
     S.weatherT = 0; S.thunderT = rand(14, 30);
     S.rainPts = null;
     if (on && S.weather === 'rain') {
-      var n = isTouch() ? 350 : 700;
+      var n = (S.perf && S.perf.rainPoints) || (isTouch() ? 260 : 700);
       var pts = new Float32Array(n * 3);
       for (var i = 0; i < n; i++) {
         pts[i * 3] = rand(-26, 26); pts[i * 3 + 1] = rand(0, 24); pts[i * 3 + 2] = rand(-26, 26);
@@ -965,7 +1173,7 @@
     var dn = dayNightAt(S.dayCycleOn ? S.dayT : 0.10);
     S.skyNow = dn;
     var vis = weatherVisibility(S.weather, dn.night);
-    var baseFar = isTouch() ? 125 : 185;
+    var baseFar = (S.perf && S.perf.far) || (isTouch() ? 125 : 185);
     if (scene.fog) {
       scene.fog.color.setRGB(dn.fog[0], dn.fog[1], dn.fog[2]);
       if (S.weather === 'fog') scene.fog.color.lerp(new THREE.Color(0x8a929c), 0.45);
@@ -987,7 +1195,16 @@
     if (S.lampHeads) S.lampHeads.material.color.setRGB(
       0.45 + dn.lamp * 0.55, 0.36 + dn.lamp * 0.42, 0.22 + dn.lamp * 0.2);
     if (S.windowInst) S.windowInst.material.color.setRGB(
-      0.5 + dn.lamp * 0.5, 0.38 + dn.lamp * 0.4, 0.2 + dn.lamp * 0.22);
+      0.5 + dn.lamp * 0.75, 0.38 + dn.lamp * 0.55, 0.2 + dn.lamp * 0.3); // emissive pop at night
+    if (S.lampGlow) S.lampGlow.material.opacity = 0.12 + dn.lamp * 0.5;
+    if (S.sunGlow) {
+      var sang = S.dayT * Math.PI * 2;
+      S.sunGlow.position.set(Math.cos(sang) * 190, 25 + Math.max(0, Math.sin(sang)) * 130, 80);
+      S.sunGlow.material.opacity = 0.18 + dn.sun * 0.45;
+      S.sunGlow.material.color.setRGB(dn.sunCol[0], dn.sunCol[1] * 0.82, dn.sunCol[2] * 0.55);
+    }
+    if (S.riverGlints) S.riverGlints.material.opacity =
+      0.16 + dn.lamp * 0.3 + 0.08 * Math.sin(performance.now() / 420);
     /* buggy headlights matter at night / fog */
     (S.vehicles || []).forEach(function (v) {
       if (v.alive && S.driving === v)
@@ -1043,7 +1260,7 @@
     }
   }
   function initRainOnly() {
-    var n = isTouch() ? 350 : 700, pts = new Float32Array(n * 3);
+    var n = (S.perf && S.perf.rainPoints) || (isTouch() ? 260 : 700), pts = new Float32Array(n * 3);
     for (var i = 0; i < n; i++) {
       pts[i * 3] = rand(-26, 26); pts[i * 3 + 1] = rand(0, 24); pts[i * 3 + 2] = rand(-26, 26);
     }
@@ -1132,7 +1349,7 @@
     S.bots = S.bots.filter(function (b) { return b !== bot; });
   }
   function burst(pos, color, n) {
-    if (S.effects.length > (isTouch() ? 14 : 42)) return; // perf cap
+    if (S.effects.length > ((S.perf && S.perf.particleCap) || 42)) return; // perf cap
     if (isTouch()) n = Math.max(4, Math.round(n * (S.qualStep >= 1 ? 0.45 : 0.7)));
     var geo = new THREE.BufferGeometry();
     var pts = new Float32Array(n * 3), vel = [];
@@ -1141,7 +1358,12 @@
       vel.push([rand(-4, 4), rand(1, 6), rand(-4, 4)]);
     }
     geo.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-    var p = new THREE.Points(geo, new THREE.PointsMaterial({ color: color, size: 0.16, transparent: true }));
+    var hdFx = S.perf && S.perf.hd > 0;
+    var p = new THREE.Points(geo, new THREE.PointsMaterial({ color: color,
+      size: hdFx ? 0.24 : 0.16, transparent: true,
+      map: hdFx ? glowTexture() : null,
+      blending: hdFx ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: !hdFx }));
     scene.add(p);
     S.effects.push({ obj: p, vel: vel, life: 0.7, kind: 'particles' });
   }
@@ -3192,8 +3414,20 @@
     }
   }
 
+  function disposeScene() {
+    if (!scene) return;
+    scene.traverse(function (o) {
+      if (o.geometry && o.geometry.dispose) o.geometry.dispose();
+      var mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+      mats.forEach(function (m) {
+        if (m.map && m.map !== _glowTex && m.map.dispose) m.map.dispose();
+        if (m.dispose) m.dispose();
+      });
+    });
+    scene = null; tracerPool = []; // pooled lines belonged to old scene
+  }
   function start(mode, opts) {
-    stopLoop();
+    stopLoop(); disposeScene(); // free GPU buffers from previous match
     setArenaForMode(mode); // Phase 4: BR gets the big map
     var character = opts.character;
     S = {
@@ -3233,6 +3467,7 @@
       stats: { headshots: 0, revives: 0, lootPickups: 0, vehicleDistance: 0, damageDealt: 0 },
       mvpStats: {}, weather: 'clear', dayT: 0.10, dayCycleOn: false, skyNow: null,
       lastHurtAt: 0, fpsEma: 60, frameMsEma: 16.7, fpsT: 0, qualT: 0, qualStep: 0, flashT: 0,
+      frameSamples: [], perf: null,
       dynScale: 1, lastFrameAt: 0, frameAcc: 0,
       player: { downed: false, bleedT: 0, reviveT: 0, hp: mode === 'multiplayer' ? 100 : character.hp,
                 maxHp: mode === 'multiplayer' ? 100 : character.hp, alive: true,
@@ -3247,17 +3482,21 @@
        dynamic resolution scales 0.6-1.0 by frame time to hold FPS. */
     var gfx = S.settings.graphics || 'auto';
     S.gfx = gfx;
-    renderer.shadowMap.enabled = gfx === 'high' && !isTouch();
-    var dprCap = isTouch()
-      ? (gfx === 'high' ? 1.25 : gfx === 'medium' ? 1.1 : gfx === 'low' ? 0.85 : 1.0)
-      : (gfx === 'high' ? 2 : gfx === 'low' ? 1 : 1.5);
+    S.perf = perfProfile(S.settings, isTouch());
+    renderer.shadowMap.enabled = S.perf.shadowSize > 0;
+    renderer.shadowMap.type = S.perf.hd > 1 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+    if (THREE.ACESFilmicToneMapping != null) {
+      renderer.toneMapping = S.perf.hd > 0 ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+      renderer.toneMappingExposure = 1.06;
+    }
+    var dprCap = S.perf.dprCap;
     var resScale = clamp(S.settings.resolution || 100, 50, 100) / 100;
     S.basePixelRatio = Math.min(window.devicePixelRatio || 1, dprCap) * resScale;
     S.dynScale = 1;
     renderer.setPixelRatio(S.basePixelRatio);
     S.vel = new THREE.Vector3();
     resize();
-    camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, isTouch() ? 190 : 320);
+    camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, S.perf.far + 90);
     buildWorld(mode);
 
     charCycle = [];
@@ -3278,8 +3517,10 @@
     S.yaw = Math.atan2(-spawn[0], -spawn[1]); // face arena centre
     S.muzzle = new THREE.PointLight(0xffa03d, 0, 14); scene.add(S.muzzle);
     S.flash = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffc46b,
+      map: S.perf.hd > 0 ? glowTexture() : null,
+      blending: S.perf.hd > 0 ? THREE.AdditiveBlending : THREE.NormalBlending,
       transparent: true, opacity: 0, depthWrite: false }));
-    S.flash.scale.setScalar(0.85); S.flash.visible = false; scene.add(S.flash);
+    S.flash.scale.setScalar(S.perf.hd > 1 ? 1.25 : S.perf.hd > 0 ? 1.05 : 0.85); S.flash.visible = false; scene.add(S.flash);
     spawnBarrelsAndPickups();
     spawnVehicles();
     spawnLoot();
@@ -3348,6 +3589,8 @@
     S.frameAcc += rawDt;
     if (target < 120 && S.frameAcc < 1 / target - 0.0015) return;
     var dt = Math.min(S.frameAcc, 0.05);
+    if (S.frameSamples) { S.frameSamples.push(S.frameAcc * 1000);
+      if (S.frameSamples.length > 90) S.frameSamples.shift(); }
     S.frameAcc = 0;
     if (dt > 0) S.frameMsEma += (dt * 1000 - S.frameMsEma) * 0.06;
     if (S.running && !S.paused && !S.inventoryOpen) update(dt);
@@ -3761,20 +4004,18 @@
           (S.gfx === 'auto' ? 'AUTO ' + Math.round(S.dynScale * 100) + '%' : S.gfx.toUpperCase());
     }
     S.qualT += dt;
-    if (S.qualT > 0.75) {
+    if (S.qualT > ((S.perf && S.perf.dynReact) || 0.4)) {
       S.qualT = 0;
       var targetMs = 1000 / (S.settings.fpsTarget || 60);
       var changed = false;
-      if (S.gfx === 'auto') {
-        if (S.frameMsEma > targetMs * 1.12 && S.dynScale > 0.6) {
-          S.dynScale = Math.max(0.6, S.dynScale - 0.1); changed = true;
-        } else if (S.frameMsEma < targetMs * 0.82 && S.dynScale < 1) {
-          S.dynScale = Math.min(1, S.dynScale + 0.05); changed = true;
-        }
+      if (S.gfx === 'auto' || (S.perf && S.perf.lowEnd)) {
+        var nd = dynStep(S.dynScale, S.frameMsEma, targetMs,
+                         S.perf ? S.perf.dynMin : 0.55);
+        if (nd !== S.dynScale) { S.dynScale = nd; changed = true; }
       }
       S.qualStep = S.dynScale <= 0.7 ? 3 : S.dynScale <= 0.8 ? 2 :
                    S.dynScale <= 0.9 ? 1 : 0;
-      if (S.gfx === 'low') S.qualStep = Math.max(S.qualStep, 2);
+      if (S.gfx === 'low' || (S.perf && S.perf.lowEnd)) S.qualStep = Math.max(S.qualStep, 2);
       if (changed) {
         renderer.setPixelRatio(Math.max(0.5, S.basePixelRatio * S.dynScale));
         resize();
@@ -3846,7 +4087,7 @@
     }
     S.minimapTimer -= dt;
     if (S.minimapTimer <= 0) {
-      S.minimapTimer = 0.1; drawMinimap();
+      S.minimapTimer = ((S.perf && S.perf.hudMs) || 100) / 1000; drawMinimap();
       if (hudDirty) updateHUD(true);
       $('hudObjective').textContent = objectiveText();
       updateAbilityHud();
@@ -4218,6 +4459,23 @@
     S.jumpHeld = false;
     if (!S.grounded && S.vy > 3.4) S.vy = 3.4; // tap = short hop
   }
+  function drawFrameGraph() {
+    var cv = $('frameGraph'); if (!cv || !S) return;
+    var x = cv.getContext('2d'), W = cv.width, H = cv.height;
+    x.clearRect(0, 0, W, H);
+    x.fillStyle = 'rgba(255,255,255,.06)'; x.fillRect(0, 0, W, H);
+    var targetMs = 1000 / (S.settings.fpsTarget || 60);
+    var yT = H - Math.min(H - 4, targetMs / 50 * H);
+    x.strokeStyle = '#2ee6c8'; x.beginPath(); x.moveTo(0, yT); x.lineTo(W, yT); x.stroke();
+    var a = S.frameSamples || [], bw = Math.max(2, W / 90);
+    a.forEach(function (ms, i) {
+      var h = Math.min(H - 2, ms / 50 * H);
+      x.fillStyle = ms > targetMs * 1.5 ? '#ff2a5f' : ms > targetMs ? '#ffd23f' : '#5ee07a';
+      x.fillRect(i * bw, H - h, bw - 1, h);
+    });
+    x.fillStyle = '#fff'; x.font = '700 11px Arial';
+    x.fillText('FRAME TIME (ms) · teal = ' + targetMs.toFixed(1) + 'ms target', 8, 14);
+  }
   function togglePause(force) {
     if (!S || S.ended) return;
     if (S.inventoryOpen && force !== true) { toggleInventory(false); return; }
@@ -4226,9 +4484,15 @@
     if (S.paused && window.VSAudio.engine) window.VSAudio.engine(0);
     $('pauseMenu').classList.toggle('hidden', !S.paused);
     var pp = $('pausePerf');
-    if (pp && S.paused) pp.textContent = Math.round(S.fpsEma) + ' FPS · Graphics ' +
-      (S.gfx || 'auto').toUpperCase() + ' · Resolution ' + Math.round(S.dynScale * 100) +
-      '% · Target ' + (S.settings.fpsTarget || 60) + ' FPS';
+    if (pp && S.paused) {
+      var fs = frameStats(S.frameSamples);
+      pp.textContent = Math.round(S.fpsEma) + ' FPS · frame avg ' + fs.avg.toFixed(1) +
+        'ms · p95 ' + fs.p95.toFixed(1) + 'ms · Graphics ' +
+        (S.gfx || 'auto').toUpperCase() + (S.perf && S.perf.lowEnd ? ' · LOW-END' : '') +
+        ' · HD ' + (S.perf ? S.perf.hd : 0) + ' · Resolution ' +
+        Math.round(S.dynScale * 100) + '% · Target ' + (S.settings.fpsTarget || 60) + ' FPS';
+      drawFrameGraph();
+    }
     if (S.paused && document.pointerLockElement) document.exitPointerLock();
     if (!S.paused) {
       clock.getDelta();
@@ -4236,7 +4500,7 @@
     }
   }
   function quit() {
-    stopLoop();
+    stopLoop(); disposeScene();
     if (window.VSAudio.wind) window.VSAudio.wind(0);
     if (window.VSAudio.engine) window.VSAudio.engine(0);
     if (window.VSAudio.rain) window.VSAudio.rain(0);
@@ -4282,6 +4546,8 @@
              missions: window.VSMissions, weatherForRoll: weatherForRoll,
              dayNightAt: dayNightAt, weatherVisibility: weatherVisibility,
              pickMvp: pickMvp, mvpScore: mvpScore, killFeedKind: killFeedKind,
+             perf: window.VSPerf, perfProfile: perfProfile, dynStep: dynStep,
+             frameStats: frameStats, battlePass: window.VSBattlePass,
              getArena: function () { return ARENA; },
              getObstacles: function () { return OBSTACLES; } }, 
     requestLock: function () {

@@ -1,4 +1,4 @@
-VOID STRIKES X v2.4.0 - ONE ZIP, ONE COMMAND
+VOID STRIKES X v2.5.0 - ONE ZIP, ONE COMMAND
 =============================================
 NO MERCY. NO LIMITS. ONLY SURVIVAL.
 
@@ -7,7 +7,8 @@ parachute drop + Solo / Duo / Squad teams + revive, drivable VOID BUGGY,
 BR loot + attachments + armor + airdrop + inventory, 9 operators (incl. new WRAITH),
 customization, abilities, online rooms, quick match, invite links,
 rematch, gyro aim, slide/grenades/barrels/pickups, bot difficulty,
-60 FPS graphics options, and the installable phone app with the new
+60 FPS graphics options, daily/weekly missions, day/night + weather,
+Battle Pass Season 1, and the installable phone app with the new
 VOID STRIKES X logo. Ignore/delete all older VOID_STRIKES zip files -
 VOID_STRIKES_X_FINAL.zip is the only one you need.
 
@@ -83,3 +84,17 @@ PHASE 5 (v2.4.0) - MISSIONS + DAY/NIGHT WEATHER + WRAITH + MVP:
   you faster, harder for bots to hit, and silent-footed for 4 seconds.
 - Kill feed shows headshots / downs / revives / run-overs, and the
   result screen crowns a Match MVP.
+
+
+PHASE 6 (v2.5.0) - SMOOTH+HD + BATTLE PASS:
+- Smoother on phones: faster dynamic resolution, stricter detail
+  distance, fewer draw calls. Still laggy? Settings -> LOW-END MODE ON.
+- HD effects (Settings Auto/On/Off): richer sky, sun/moon glow,
+  lamp/river glow, better shadows on PC. Auto keeps phones light.
+- Pause menu shows FPS + frame-time graph - screenshot it if laggy.
+- If anything errors, you get an error code screen with RELOAD GAME
+  instead of a frozen loader.
+- BATTLE PASS Season 1 on the PLAY screen: 20 free tiers. Play matches
+  and finish missions to earn Pass XP, tap CLAIM for coins, weapon
+  skins, the VOID FLEX emote and titles (VOID ROOKIE -> GRAND VOID).
+  Pass progress is saved on your device.

@@ -216,10 +216,11 @@ server-validated damage, cooldown + range rejection, and chat.
 | 1.6 | Mobile polish + shooting pipeline (ballistics, recoil, lag compensation) |
 | 1.7 | Smooth 60 FPS: dynamic resolution, graphics/FPS settings |
 | 2.0 | VOID STRIKES X: rebrand, parachute drop, Solo/Duo/Squad BR with revive, 5-phase zone |
-| 2.1 | Phase 2: drivable VOID BUGGY, BR loot (weapons/ammo/attachments/armor), airdrop, in-match inventory (this release) |
+| 2.1 | Phase 2: drivable VOID BUGGY, BR loot (weapons/ammo/attachments/armor), airdrop, in-match inventory |
 | 2.2 | Phase 3: ranked RP, leaderboard, online Duo/Squad |
 | 2.3 | Phase 4: bigger 5-district BR map, shotgun + DMR, coin weapon skins |
-| 2.4 | Phase 5: daily/weekly missions, BR day/night + weather, operator WRAITH, kill feed + Match MVP (this release) |
+| 2.4 | Phase 5: daily/weekly missions, BR day/night + weather, operator WRAITH, kill feed + Match MVP |
+| 2.5 | Phase 6: Smooth+HD perf, low-end mode, error overlay, Battle Pass Season 1 (this release) |
 | Next | Online BR sync |
 
 
@@ -315,3 +316,36 @@ Tests: `node tests/test_shooting.js` now also covers missions
 (progress/claim/reset/clamp), day/night + weather math, MVP/kill-feed
 logic and the 9-operator roster incl. WRAITH; multiplayer regression
 covers WRAITH character/outfit sync.
+
+
+## Phase 6 (v2.5.0) — Smooth+HD, Low-End Mode, Battle Pass
+
+- **Performance**: central `perfProfile(settings, touch)` budget (DPR /
+  particle caps, operator LOD touch detail 7m / mid 16m, shadow size,
+  rain/star counts, fog, HUD interval). Dynamic resolution reacts every
+  0.4s with bigger cuts when badly over budget and slow climb-back.
+  Roof/crate trims and ring roads are single InstancedMeshes; lamp glow
+  and river glints are single additive Points draws. Scene disposal on
+  quit / before each match frees geometries/materials/textures.
+- **Low-end mode** (Settings): DPR 0.75 touch, particle cap 8, LOD
+  5/11m, no shadows/HD, fewer props, 256px ground texture, HUD 150ms.
+- **Pause diagnostics**: FPS, frame avg/p95, graphics, low-end/HD state,
+  resolution %, FPS target, frame-time graph with target line.
+- **Error overlay**: hashed code `VSX-####`, message, RELOAD GAME and
+  CONTINUE ANYWAY; boot errors and 7s loader stalls surface it instead
+  of a frozen loader.
+- **HD effects** (Settings Auto/On/Off; Auto = HD on PC, light glow on
+  phone): richer sky gradient, sun/moon glow tracking the day cycle,
+  ACES tone mapping, bloom-like glow sprites/points (no post chain),
+  shadow tiers (touch High 512, desktop 1024, desktop High 2048
+  PCFSoft), operator material sheen, brighter night windows.
+- **Battle Pass Season 1**: 20 free tiers, 100 XP/tier, lobby pass
+  screen with progress/claim. XP from matches (capped 180) + mission
+  completions/claims. Rewards: coins, NEON PULSE / MAGMA CORE /
+  ROYAL VOID / SPECTRE skins, VOID FLEX emote (tier 7), titles
+  VOID ROOKIE/HUNTER/ELITE/GRAND VOID. Persisted on-device in
+  `profile.pass` (device-local, like missions/RP).
+
+Tests: `node tests/test_shooting.js` covers perf profile / dynamic
+resolution / frame stats and Battle Pass tiers/rewards/claim/clamp;
+multiplayer regression passes on the v2.5.0 server.

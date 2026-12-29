@@ -628,3 +628,25 @@ body.left-hand #touchControls .tbtn.heal{left:auto;right:calc(14px + env(safe-ar
 #killFeed .kf-mine{background:rgba(58,44,8,.72)}
 @keyframes kfIn{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
 @media (max-width:720px){.missions-box{padding:16px}.mission-grid{grid-template-columns:1fr}}
+
+/* Phase 6 Battle Pass + error overlay + frame graph */
+.pass-box{background:rgba(16,16,19,.92);border:1px solid var(--line);border-top:3px solid #ffd23f;padding:20px 22px;margin:0 0 8px}
+.pass-progress{display:flex;align-items:center;gap:14px;margin:14px 0;font-weight:900;letter-spacing:1px}
+.pass-bar{flex:1;margin:0!important}
+.pass-bar div{background:linear-gradient(90deg,#e10600,#ffd23f)!important}
+.pass-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.pass-card{background:var(--panel2);border:1px solid var(--line);border-top:3px solid var(--line);padding:12px;text-align:center}
+.pass-card.ready{border-top-color:#ffd23f;box-shadow:0 0 18px rgba(255,210,63,.22)}
+.pass-card.claimed{opacity:.55}
+.pass-card.locked{opacity:.75}
+.pass-tier{font-weight:900;letter-spacing:2px;color:#ffd23f}
+.pass-reward{min-height:42px;font-weight:800;line-height:1.35;margin:8px 0}
+.pass-claim.ready{background:#6e5200;color:#fff3c4;border-color:#ffd23f;animation:pulse 1.6s infinite}
+.error-overlay{position:fixed;inset:0;z-index:999;background:rgba(0,0,0,.78);display:flex;align-items:center;justify-content:center;padding:18px}
+.error-overlay.hidden{display:none}
+.error-card{max-width:440px;width:100%;background:#141418;border:1px solid var(--red);padding:26px;text-align:center;display:grid;gap:14px}
+.error-card h2{margin:0;letter-spacing:1px}
+#errorCode{color:#ffd23f;font-weight:900;letter-spacing:2px;margin:0}
+#errorMsg{color:var(--muted);line-height:1.5;margin:0;word-break:break-word}
+#frameGraph{max-width:min(92vw,420px);width:100%;height:auto;border:1px solid var(--line);background:rgba(0,0,0,.45)}
+@media (max-width:720px){.pass-box{padding:16px}.pass-grid{grid-template-columns:repeat(2,1fr)}.pass-progress{flex-wrap:wrap}}

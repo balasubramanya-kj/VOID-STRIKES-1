@@ -350,4 +350,67 @@ roster.CHARACTERS.forEach(c => {
 });
 console.log('PASS Phase 5 WRAITH operator + 9-operator roster');
 
-console.log('\nALL SHOOTING + PHASE 2 + PHASE 3 + PHASE 4 + PHASE 5 LOGIC TESTS PASSED');
+
+// --- Phase 6 perf profile / dynamic resolution / frame stats ---
+const autoTouch = T.perfProfile({ graphics: 'auto' }, true);
+assert.strictEqual(autoTouch.dprCap, 1.0);
+assert.strictEqual(autoTouch.hd, 1, 'touch HD = light glow only');
+assert.strictEqual(autoTouch.shadowSize, 0, 'no shadows auto touch');
+assert(autoTouch.detailDist < 9 && autoTouch.midDist < 20, 'stricter LOD than v2.4');
+assert(autoTouch.dynReact <= 0.4, 'faster dyn-res reaction');
+const lowEnd = T.perfProfile({ graphics: 'auto', lowEnd: true }, true);
+assert(lowEnd.dprCap < autoTouch.dprCap && lowEnd.particleCap < autoTouch.particleCap);
+assert.strictEqual(lowEnd.hd, 0); assert(lowEnd.rainPoints < autoTouch.rainPoints);
+assert(lowEnd.hudMs > autoTouch.hudMs, 'HUD throttled harder low-end');
+const hdPc = T.perfProfile({ graphics: 'high', hdEffects: 'on' }, false);
+assert.strictEqual(hdPc.hd, 2); assert.strictEqual(hdPc.shadowSize, 2048);
+assert.strictEqual(T.perfProfile({ graphics: 'medium' }, false).shadowSize, 1024);
+assert.strictEqual(T.perfProfile({ graphics: 'high' }, true).shadowSize, 512);
+assert.strictEqual(T.perfProfile({ hdEffects: 'off' }, false).hd, 0);
+assert(T.dynStep(1, 30, 16.7, 0.55) < 0.9, 'big cut when badly over');
+assert(T.dynStep(1, 19, 16.7, 0.55) < 1, 'small cut when over');
+assert(T.dynStep(0.8, 10, 16.7, 0.55) > 0.8, 'climbs back with headroom');
+assert.strictEqual(T.dynStep(0.55, 40, 16.7, 0.55), 0.55, 'floor respected');
+assert.strictEqual(T.dynStep(1, 10, 16.7, 0.55), 1, 'cap respected');
+let fstats = T.frameStats([16, 17, 16, 33, 16]);
+assert(fstats.avg > 19 && fstats.max === 33 && fstats.p95 >= 17 && fstats.fps > 40);
+assert.deepStrictEqual(T.frameStats([]), { avg: 0, p95: 0, max: 0, fps: 0, count: 0 });
+console.log('PASS Phase 6 perf profile + dyn-res + frame stats');
+
+// --- Phase 6 Battle Pass ---
+const BP = T.battlePass;
+assert(BP && BP.REWARDS.length === 20, '20 tiers');
+assert.strictEqual(BP.XP_PER_TIER, 100);
+assert.strictEqual(BP.tierFor(0), 0); assert.strictEqual(BP.tierFor(99), 0);
+assert.strictEqual(BP.tierFor(100), 1); assert.strictEqual(BP.tierFor(99999), 20);
+assert(BP.matchXp({ kills: 0 }) >= 20, 'match always pays XP');
+assert(BP.matchXp({ mode: 'br', won: true, placement: 1, kills: 8, headshots: 3 }) >
+       BP.matchXp({ mode: 'tdm', kills: 2 }), 'win/placement/kills pay more');
+assert(BP.matchXp({ kills: 999 }) <= 180, 'XP capped');
+let bp = { coins: 50, unlockedSkins: [] };
+let gain = BP.addXp(bp, 650);
+assert.strictEqual(gain.afterTier, 6);
+assert.deepStrictEqual(gain.claimable, [1, 2, 3, 4, 5, 6]);
+let r3 = BP.claim(bp, 3);
+assert(r3 && r3.skin === 'neon' && bp.unlockedSkins.includes('neon'));
+assert.strictEqual(BP.claim(bp, 3), null, 'no double claim');
+assert.strictEqual(BP.claim(bp, 7), null, 'locked tier not claimable');
+let r5 = BP.claim(bp, 5);
+assert.strictEqual(bp.pass.title, 'VOID ROOKIE');
+BP.addXp(bp, 100); // tier 7
+let r7 = BP.claim(bp, 7);
+assert(r7 && r7.emote === 'flex' && bp.pass.emotes.includes('flex'));
+BP.addXp(bp, 99999);
+assert.strictEqual(bp.pass.xp, 2000, 'XP capped at tier 20');
+let r20 = BP.claim(bp, 20);
+assert(r20 && r20.title === 'GRAND VOID' && r20.coins === 1000);
+assert(bp.coins >= 1050, 'coins paid: ' + bp.coins);
+// corrupt pass repaired
+let badPass = { pass: { xp: -50, claimed: [1, 1, 99, 'x'], emotes: 'no' } };
+BP.ensure(badPass);
+assert.strictEqual(badPass.pass.xp, 0);
+assert.deepStrictEqual(badPass.pass.claimed, [1]);
+assert.deepStrictEqual(badPass.pass.emotes, []);
+console.log('PASS Phase 6 Battle Pass tiers/rewards/claim/clamp');
+
+console.log('\nALL SHOOTING + PHASE 2-6 LOGIC TESTS PASSED');
