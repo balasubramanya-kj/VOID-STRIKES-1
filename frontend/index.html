@@ -26,7 +26,7 @@
 <meta name="twitter:title" content="VOID STRIKES X — No Mercy. No Limits. Only Survival.">
 <meta name="twitter:description" content="Free 3D browser shooter. Battle Royale, online rooms, quick match, 9 operators. Play instantly — no download.">
 <meta name="twitter:image" content="https://void-strikes-1.onrender.com/og.png">
-<link rel="stylesheet" href="css/style.css?v=2.7.0">
+<link rel="stylesheet" href="css/style.css?v=2.8.0">
 <script>
 /* Register the service worker IMMEDIATELY (not on window load) so Chrome
    Android sees an active worker with a fetch handler as early as possible
@@ -64,7 +64,7 @@ window.__vsShowError=function(msg){
   var code='VSX-'+Math.abs(String(msg||'error').split('').reduce(function(a,c){return ((a<<5)-a+c.charCodeAt(0))|0;},7)%10000).toString().padStart(4,'0');
   var o=document.getElementById('errorOverlay');
   if(!o)return;
-  document.getElementById('errorCode').textContent='CODE '+code+' · v2.7.0';
+  document.getElementById('errorCode').textContent='CODE '+code+' · v2.8.0';
   document.getElementById('errorMsg').textContent=String(msg||'Unknown error').slice(0,240);
   o.classList.remove('hidden');
 };
@@ -118,6 +118,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
         <button id="playNowBtn" class="play-now">▶ PLAY NOW</button>
         <p class="hero-sub" id="playNowSub">Battle Royale · 8 fighters · last one standing</p>
         <div class="online-pill hidden">● <span class="online-count">0 PLAYERS ONLINE NOW</span></div>
+        <div class="online-pill hidden" id="visitPill">👁 <span id="visitCount">— VISITS</span></div>
         <div class="share-row">
           <button class="btn-ghost share-btn" data-share="copy">🔗 COPY GAME LINK</button>
           <button class="btn-ghost share-btn wa" data-share="whatsapp">💬 WHATSAPP SHARE</button>
@@ -521,7 +522,7 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
     </section>
   </main>
 
-  <footer>VOID STRIKES X · v2.7.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
+  <footer>VOID STRIKES X · v2.8.0 · Original procedural assets — no copyrighted material · A separate project from CHAOS X</footer>
 </div>
 
 <!-- ===== Install instructions (iOS / no install prompt) ===== -->
@@ -658,10 +659,10 @@ setTimeout(function(){var l=document.getElementById('loader'),st=document.getEle
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/0.158.0/three.min.js"></script>
-<script src="js/audio.js?v=2.7.0"></script>
-<script src="js/characters.js?v=2.7.0"></script>
-<script src="js/game.js?v=2.7.0"></script>
-<script src="js/app.js?v=2.7.0"></script>
+<script src="js/audio.js?v=2.8.0"></script>
+<script src="js/characters.js?v=2.8.0"></script>
+<script src="js/game.js?v=2.8.0"></script>
+<script src="js/app.js?v=2.8.0"></script>
 <!-- Optional GLB preview hook: if models/<operator-id>.glb exists on the
      server it is loaded for the selection preview; otherwise the original
      procedural model is used. Failure here never breaks the game. -->

@@ -707,6 +707,36 @@
   pollOnlineCount();
   setInterval(pollOnlineCount, 15000);
 
+  /* ---------- Phase 9 visitor counter + public stats ---------- */
+  function renderVisitStats(st) {
+    var el = $('visitCount'); if (!el || !st) return;
+    el.textContent = st.visitsTotal.toLocaleString() + ' VISITS · ' +
+      st.visitsToday.toLocaleString() + ' TODAY · PEAK ' + st.peakPlayers + ' PLAYERS';
+    $('visitPill').classList.remove('hidden');
+  }
+  function fetchStats() {
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+    fetch('/stats', { cache: 'no-store' }).then(function (r) { return r.json(); })
+      .then(renderVisitStats).catch(function () {});
+  }
+  (function countVisit() {
+    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+    try {
+      var deviceId = localStorage.getItem('vsxDeviceId');
+      if (!deviceId) {
+        deviceId = 'vsx-' + Math.random().toString(36).slice(2) +
+          Date.now().toString(36) + Math.random().toString(36).slice(2);
+        localStorage.setItem('vsxDeviceId', deviceId);
+      }
+      if (sessionStorage.getItem('vsxVisitSent')) { fetchStats(); return; }
+      sessionStorage.setItem('vsxVisitSent', '1');
+      fetch('/visit?id=' + encodeURIComponent(deviceId), { method: 'POST' })
+        .then(function () { fetchStats(); })
+        .catch(function () { fetchStats(); });
+    } catch (e) { fetchStats(); }
+  })();
+  setInterval(fetchStats, 60000);
+
   /* ---------- v1.4.1 PWA: install button + service worker ---------- */
   var deferredInstallPrompt = null;
   var CHROME_INTENT = 'intent://void-strikes-1.onrender.com/#Intent;scheme=https;package=com.android.chrome;end';

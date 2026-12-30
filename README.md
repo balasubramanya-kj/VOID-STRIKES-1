@@ -423,3 +423,29 @@ server-capped heal + cooldown, placement/no-respawn, last-alive
 match_over), BR duo pairs/friendly-fire/team radio, late-joiner
 spectator, plus an in-process shortened-zone loop test proving shrink +
 zone damage + last-alive win.
+
+## Phase 9 (v2.8.0) — Persistent Leaderboard + Visitor Counts
+
+- **Storage layer** (`backend/server.py`): when the Render env vars
+  `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` are set (free
+  Upstash Redis, REST API via stdlib urllib, debounced thread saves so
+  the game loop never blocks), the ranked leaderboard and stats
+  counters survive free-tier sleep/restart. Without the keys — or if
+  Redis is unreachable — everything runs in memory exactly as before
+  and `/health` honestly reports `"storage": "memory"`.
+- **Counters**: total visits, visits per day (IST), unique anonymous
+  devices (random device id generated on the device, SHA-256 hashed
+  server-side, capped set; no IP or personal data stored), all-time
+  peak players, matches played, rooms created.
+- **Endpoints**: `POST /visit?id=<device id>` (once per session
+  client-side + 10-minute server dedupe), `GET /stats`, `/health` now
+  includes `storage` + `visits`. Lobby shows visits total/today + peak;
+  the leaderboard note says "saved" only when storage is connected.
+- **Setup (owner, one time)**: create a free database at upstash.com,
+  copy its REST URL + token, paste them in Render → void-strikes-1 →
+  Environment as the two env vars above, save (auto-redeploys). Keys
+  live only in Render settings — never in code or GitHub.
+
+Tests: `python tests/test_storage.py` (fake Redis transport, memory
+fallback, visit dedupe, leaderboard/stats save-load roundtrip,
+unreachable-Redis fallback).

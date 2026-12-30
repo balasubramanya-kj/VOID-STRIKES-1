@@ -1,4 +1,4 @@
-VOID STRIKES X v2.7.0 - ONE ZIP, ONE COMMAND
+VOID STRIKES X v2.8.0 - ONE ZIP, ONE COMMAND
 =============================================
 NO MERCY. NO LIMITS. ONLY SURVIVAL.
 
@@ -116,7 +116,7 @@ PHASE 7 (v2.6.0) - CLAN/FRIENDS + SPECTATOR/KILLCAM + GUN GAME:
   streaks and grades you S to E. Chase the S!
 
 
-PHASE 8 (v2.7.0) - ONLINE BR + RADIO + BIKE + ACHIEVEMENTS:
+PHASE 8 (v2.8.0) - ONLINE BR + RADIO + BIKE + ACHIEVEMENTS:
 - ONLINE tab -> ROOM TYPE -> BR SOLO or BR DUO (up to 8 real players):
   parachute drop on the big map, shrinking zone timed by the server,
   no respawns, last player/team wins. Die and you SPECTATE (Q/E cycle).
@@ -129,3 +129,10 @@ PHASE 8 (v2.7.0) - ONLINE BR + RADIO + BIKE + ACHIEVEMENTS:
   and shoots while you drive.
 - ACHIEVEMENTS on the PLAY screen: 20 to unlock, coins + toast each.
   Your old stats count too.
+
+PHASE 9 (v2.8.0) - PERSISTENT LEADERBOARD + VISITOR COUNTS:
+- Lobby now shows total visits / visits today / peak players.
+- Leaderboard + counters survive server sleep once the owner adds
+  free Upstash Redis keys in Render Environment settings
+  (UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN). Until then
+  they reset on restart and the game says so honestly.

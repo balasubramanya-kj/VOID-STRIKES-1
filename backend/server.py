@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES X — multiplayer + static file server (v2.7.0)
+VOID STRIKES X — multiplayer + static file server (v2.8.0)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
   - HTTP  GET /health      -> {"status":"ok", ...}
-  - HTTP  GET /leaderboard -> ranked top 50 (in-memory; resets on restart)
+  - HTTP  GET /leaderboard -> ranked top 50 (persisted via Upstash if configured)
+  - HTTP  GET /stats       -> visits / peak / matches counters
+  - HTTP  POST /visit?id=  -> anonymous visit counter (hashed device id)
   - WS    /ws              -> rooms, position sync, server-validated hits,
                               submit_result (usable before joining a room)
 
@@ -25,6 +27,8 @@ This project is completely separate from CHAOS X.
 """
 import asyncio
 import base64
+import datetime
+import hashlib
 import json
 import math
 from collections import deque
@@ -33,6 +37,7 @@ import os
 import random
 import string
 import time
+import urllib.request
 import uuid
 from pathlib import Path
 
@@ -51,7 +56,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 PORT = int(os.environ.get("PORT", "8765"))
 MAX_PLAYERS = 8
-VERSION = "2.7.0"
+VERSION = "2.8.0"
 SEASON = "SEASON 1 \u2014 VOID AWAKENING"
 # Phase 3 online squad modes: host picks at create; Quick Match is FFA only.
 ROOM_MODES = {"ffa": {"max": 8}, "duo": {"max": 4}, "squad": {"max": 8},
@@ -237,11 +242,208 @@ def clean_custom(value):
             for key, options in CUSTOM_OPTIONS.items()}
 
 
-# ---- Phase 3 ranked leaderboard (in-memory, top 50) ----
+
+# ---- Phase 9 persistent storage (Upstash Redis REST, optional) ----
+# When UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN are set (Render
+# env vars, never in code), the leaderboard + stats counters survive
+# free-tier sleep/restart. Without them everything still works exactly
+# as before, in memory only, and /health honestly reports "memory".
+# All Redis I/O is stdlib urllib with a short timeout, run in a thread
+# (asyncio.to_thread) and debounced, so it never blocks the game loop.
+STORAGE_KEYS = {"leaderboard": "vsx:leaderboard", "stats": "vsx:stats"}
+DEVICE_CAP = 20000
+VISIT_DEDUPE_SECONDS = 600
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+
+stats = {"visitsTotal": 0, "visitsByDate": {}, "devices": set(),
+         "peakPlayers": 0, "matchesPlayed": 0, "roomsCreated": 0}
+_visit_log = {}  # device hash -> monotonic time of last counted visit
+
+
+def _upstash_transport(url, token, commands):
+    """One pipeline call. Returns list of results. Raises on failure."""
+    req = urllib.request.Request(
+        url.rstrip("/") + "/pipeline",
+        data=json.dumps(commands).encode(),
+        headers={"Authorization": "Bearer " + token,
+                 "Content-Type": "application/json"},
+        method="POST")
+    with urllib.request.urlopen(req, timeout=4) as resp:
+        payload = json.loads(resp.read().decode())
+    return [item.get("result") if isinstance(item, dict) else None
+            for item in payload]
+
+
+class Storage:
+    """Write-through cache persistence; memory fallback when unconfigured
+    or when Redis is unreachable (game keeps running either way)."""
+
+    def __init__(self, url=None, token=None, transport=None):
+        self.url = url if url is not None else os.environ.get("UPSTASH_REDIS_REST_URL", "")
+        self.token = token if token is not None else os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
+        self.transport = transport or _upstash_transport
+        self.connected = False
+        self._dirty = False
+        self._save_task = None
+
+    @property
+    def configured(self):
+        return bool(self.url and self.token)
+
+    @property
+    def mode(self):
+        return "connected" if self.connected else "memory"
+
+    def _call(self, commands):
+        return self.transport(self.url, self.token, commands)
+
+    def load(self):
+        """Blocking load (call via to_thread). Merges persisted state."""
+        if not self.configured:
+            return False
+        try:
+            lb_raw, stats_raw = self._call(
+                [["GET", STORAGE_KEYS["leaderboard"]],
+                 ["GET", STORAGE_KEYS["stats"]]])
+        except Exception:
+            self.connected = False
+            return False
+        self.connected = True
+        try:
+            saved_lb = json.loads(lb_raw) if lb_raw else {}
+            if isinstance(saved_lb, dict):
+                for key, entry in saved_lb.items():
+                    if isinstance(entry, dict) and "name" in entry:
+                        leaderboard[str(key)[:20].upper()] = entry
+            saved = json.loads(stats_raw) if stats_raw else {}
+            if isinstance(saved, dict):
+                stats["visitsTotal"] = max(stats["visitsTotal"],
+                                           _clamp_int(saved.get("visitsTotal"), 0, 10**9))
+                by_date = saved.get("visitsByDate") or {}
+                if isinstance(by_date, dict):
+                    for day, count in list(by_date.items())[-90:]:
+                        stats["visitsByDate"][str(day)[:10]] = _clamp_int(count, 0, 10**9)
+                devices = saved.get("devices") or []
+                if isinstance(devices, list):
+                    stats["devices"].update(str(d)[:16] for d in devices[:DEVICE_CAP])
+                for field in ("peakPlayers", "matchesPlayed", "roomsCreated"):
+                    stats[field] = max(stats[field], _clamp_int(saved.get(field), 0, 10**9))
+        except (ValueError, TypeError):
+            pass  # corrupt blob: keep in-memory state, next save overwrites
+        return True
+
+    def _snapshot(self):
+        return (json.dumps(leaderboard),
+                json.dumps({"visitsTotal": stats["visitsTotal"],
+                            "visitsByDate": dict(list(stats["visitsByDate"].items())[-90:]),
+                            "devices": sorted(stats["devices"])[:DEVICE_CAP],
+                            "peakPlayers": stats["peakPlayers"],
+                            "matchesPlayed": stats["matchesPlayed"],
+                            "roomsCreated": stats["roomsCreated"]}))
+
+    def save_now(self):
+        """Blocking save (call via to_thread)."""
+        if not self.configured:
+            return False
+        lb_json, stats_json = self._snapshot()
+        try:
+            self._call([["SET", STORAGE_KEYS["leaderboard"], lb_json],
+                        ["SET", STORAGE_KEYS["stats"], stats_json]])
+        except Exception:
+            self.connected = False
+            return False
+        self.connected = True
+        self._dirty = False
+        return True
+
+    def schedule_save(self):
+        """Debounced async save; safe to call from sync code in the loop."""
+        if not self.configured:
+            return
+        self._dirty = True
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if self._save_task is None or self._save_task.done():
+            self._save_task = loop.create_task(self._flush_later())
+
+    async def _flush_later(self):
+        await asyncio.sleep(2.0)  # debounce bursts (visits, submits)
+        if self._dirty:
+            await asyncio.to_thread(self.save_now)
+
+
+storage = Storage()
+
+
+def leaderboard_note():
+    if storage.connected:
+        return ("Season 1 board saved \u2014 survives server restarts. "
+                "Your RP is also saved on this device.")
+    return ("In-memory board \u2014 resets on server restart. "
+            "Your RP itself is saved on this device and re-submits after every match "
+            "(turn off in Settings).")
+
+
+def ist_today():
+    return datetime.datetime.now(IST).date().isoformat()
+
+
+def record_visit(device_id, now=None):
+    """Count one anonymous visit. Device id is hashed (no IP stored);
+    repeat pings from the same device inside the dedupe window and
+    empty ids are ignored. Returns True when counted."""
+    device_id = str(device_id or "").strip()[:64]
+    if len(device_id) < 8:
+        return False
+    digest = hashlib.sha256(device_id.encode()).hexdigest()[:16]
+    now = time.monotonic() if now is None else now
+    last = _visit_log.get(digest)
+    if last is not None and now - last < VISIT_DEDUPE_SECONDS:
+        return False
+    _visit_log[digest] = now
+    if len(_visit_log) > DEVICE_CAP:  # bound memory: drop oldest half
+        for key in sorted(_visit_log, key=_visit_log.get)[:DEVICE_CAP // 2]:
+            del _visit_log[key]
+    stats["visitsTotal"] += 1
+    today = ist_today()
+    stats["visitsByDate"][today] = stats["visitsByDate"].get(today, 0) + 1
+    if len(stats["devices"]) < DEVICE_CAP:
+        stats["devices"].add(digest)
+    storage.schedule_save()
+    return True
+
+
+def bump_stat(field, amount=1):
+    stats[field] = stats.get(field, 0) + amount
+    storage.schedule_save()
+
+
+def note_peak(count):
+    if count > stats["peakPlayers"]:
+        stats["peakPlayers"] = count
+        storage.schedule_save()
+
+
+def stats_payload():
+    today = ist_today()
+    return {"version": VERSION, "season": SEASON, "storage": storage.mode,
+            "visitsTotal": stats["visitsTotal"],
+            "visitsToday": stats["visitsByDate"].get(today, 0),
+            "visitsByDate": dict(list(stats["visitsByDate"].items())[-14:]),
+            "uniqueDevices": len(stats["devices"]),
+            "peakPlayers": max(stats["peakPlayers"], peak_players),
+            "matchesPlayed": stats["matchesPlayed"],
+            "roomsCreated": stats["roomsCreated"],
+            "playersOnline": player_count(), "rooms": len(rooms)}
+
+
+# ---- Phase 3 ranked leaderboard (top 50, Phase 9 persisted) ----
 # RP is earned client-side (localStorage profile) and submitted after a
 # match, so it is client-trusted by design; the server sanitizes the
 # name, clamps every number and rate-limits submissions. The board is
-# season-best per name and resets whenever the server restarts.
+# season-best per name; Phase 9 persists it via Upstash when configured.
 leaderboard = {}          # NAME -> {"name","rp","kills","wins","updated"}
 _submit_log = {}          # ip -> [monotonic timestamps]
 
@@ -314,10 +516,11 @@ def submit_result(msg, ip, conn_count):
             entry["kills"] = max(entry["kills"], old["kills"])
             entry["wins"] = max(entry["wins"], old["wins"])
         leaderboard[key] = entry
+    storage.schedule_save()
     entries = leaderboard_entries()
     rank = next((e["rank"] for e in entries if e["name"].upper() == key), None)
     return True, {"type": "leaderboard", "season": SEASON, "entries": entries,
-                  "yourRank": rank, "note": "In-memory board \u2014 resets on server restart."}
+                  "yourRank": rank, "storage": storage.mode, "note": leaderboard_note()}
 
 
 class Player:
@@ -459,6 +662,7 @@ async def start_match(room, rematch=False):
     room.zone_task = None
     room.started = True
     room.finished = False
+    bump_stat("matchesPlayed")
     room.rematch_votes.clear()
     room.team_scores = [0, 0]
     room.zone = {"x": 0.0, "z": 0.0, "radius": 92.0, "target": 92.0,
@@ -841,8 +1045,8 @@ async def handler(ws):
             if kind == "get_leaderboard":
                 await ws.send(json.dumps(
                     {"type": "leaderboard", "season": SEASON,
-                     "entries": leaderboard_entries(),
-                     "note": "In-memory board \u2014 resets on server restart."}))
+                     "entries": leaderboard_entries(), "storage": storage.mode,
+                     "note": leaderboard_note()}))
                 continue
 
             if kind in ("create", "join", "quick_join") and player is None:
@@ -859,11 +1063,13 @@ async def handler(ws):
                     else:
                         room = Room(new_code())
                         rooms[room.code] = room
+                        bump_stat("roomsCreated")
                         kind = "create"
                     quick = True
                 elif kind == "create":
                     room = Room(new_code(), str(msg.get("mode", "ffa")).lower())
                     rooms[room.code] = room
+                    bump_stat("roomsCreated")
                 else:
                     room = rooms.get(str(msg.get("code", "")).strip().upper())
                     if room is None:
@@ -886,6 +1092,7 @@ async def handler(ws):
                 place_at_spawn(player, room)
                 global peak_players
                 peak_players = max(peak_players, player_count())
+                note_peak(peak_players)
                 await send(player, {"type": "created" if kind == "create" else "joined",
                                     "code": room.code, "playerId": player.id,
                                     "hostId": room.host_id, "quick": quick,
@@ -1020,7 +1227,7 @@ def http_response(status, body, content_type, extra_headers=None):
 
 def process_request(connection, request):
     """Serve the frontend + /health over HTTP; let /ws upgrade to WebSocket."""
-    path = request.path.split("?")[0]
+    path, _, query = request.path.partition("?")
     if path == "/ws":
         return None  # continue WebSocket handshake
     if path.startswith("/icons/") or path == "/favicon.ico":
@@ -1047,13 +1254,29 @@ def process_request(connection, request):
         body = json.dumps({"status": "ok", "game": "VOID STRIKES X",
                            "version": VERSION, "season": SEASON,
                            "rooms": len(rooms),
-                           "players": player_count(), "peakPlayers": peak_players,
-                           "leaderboard": len(leaderboard)})
+                           "players": player_count(),
+                           "peakPlayers": max(peak_players, stats["peakPlayers"]),
+                           "leaderboard": len(leaderboard),
+                           "storage": storage.mode,
+                           "visits": stats["visitsTotal"]})
         return http_response(200, body, "application/json")
     if path == "/leaderboard":
         body = json.dumps({"season": SEASON, "version": VERSION,
                            "entries": leaderboard_entries(),
-                           "note": "In-memory board \u2014 resets on server restart."})
+                           "storage": storage.mode, "note": leaderboard_note()})
+        return http_response(200, body, "application/json")
+    if path == "/stats":
+        return http_response(200, json.dumps(stats_payload()), "application/json")
+    if path == "/visit":
+        # POST /visit?id=<anonymous device id> (query, no body: the
+        # websockets HTTP hook does not read request bodies).
+        from urllib.parse import parse_qs
+        device_id = (parse_qs(query).get("id") or [""])[0]
+        counted = record_visit(device_id)
+        body = json.dumps({"ok": True, "counted": counted,
+                           "visitsTotal": stats["visitsTotal"],
+                           "visitsToday": stats["visitsByDate"].get(ist_today(), 0),
+                           "storage": storage.mode})
         return http_response(200, body, "application/json")
     if path.startswith("/models/") and path.endswith((".glb", ".gltf")):
         models_dir = (ROOT / "models").resolve()
@@ -1086,6 +1309,11 @@ def process_request(connection, request):
 
 
 async def main():
+    if storage.configured:
+        await asyncio.to_thread(storage.load)
+        print(f"Phase 9 storage: {storage.mode} "
+              f"(leaderboard {len(leaderboard)}, visits {stats['visitsTotal']})",
+              flush=True)
     async with serve(handler, "0.0.0.0", PORT, process_request=process_request):
         print(f"VOID STRIKES X server on http://0.0.0.0:{PORT}  (ws path: /ws)", flush=True)
         await asyncio.Future()

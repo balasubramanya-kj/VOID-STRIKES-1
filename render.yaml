@@ -1,4 +1,4 @@
-# VOID STRIKES 1 — Render Blueprint (separate service from CHAOS X)
+# VOID STRIKES X — Render Blueprint (separate service from CHAOS X)
 services:
   - type: web
     name: void-strikes-1
@@ -10,3 +10,10 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.7"
+      # Phase 9 persistent leaderboard + visitor stats (Upstash Redis
+      # REST). Values are pasted in the Render dashboard only — never
+      # commit them. Without them the game runs in-memory as before.
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
