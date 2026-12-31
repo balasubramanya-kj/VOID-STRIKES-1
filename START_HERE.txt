@@ -1,4 +1,4 @@
-VOID STRIKES X v2.8.0 - ONE ZIP, ONE COMMAND
+VOID STRIKES X v2.8.1 - ONE ZIP, ONE COMMAND
 =============================================
 NO MERCY. NO LIMITS. ONLY SURVIVAL.
 
@@ -130,7 +130,7 @@ PHASE 8 (v2.8.0) - ONLINE BR + RADIO + BIKE + ACHIEVEMENTS:
 - ACHIEVEMENTS on the PLAY screen: 20 to unlock, coins + toast each.
   Your old stats count too.
 
-PHASE 9 (v2.8.0) - PERSISTENT LEADERBOARD + VISITOR COUNTS:
+PHASE 9 (v2.8.0, hotfix v2.8.1) - PERSISTENT LEADERBOARD + VISITOR COUNTS:
 - Lobby now shows total visits / visits today / peak players.
 - Leaderboard + counters survive server sleep once the owner adds
   free Upstash Redis keys in Render Environment settings

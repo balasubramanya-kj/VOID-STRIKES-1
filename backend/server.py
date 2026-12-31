@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-VOID STRIKES X — multiplayer + static file server (v2.8.0)
+VOID STRIKES X — multiplayer + static file server (v2.8.1)
 
 One process, one port (PORT env, default 8765):
   - HTTP  GET /            -> frontend/index.html (and /css/*, /js/*)
@@ -37,6 +37,8 @@ import os
 import random
 import string
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -56,7 +58,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / "frontend"
 PORT = int(os.environ.get("PORT", "8765"))
 MAX_PLAYERS = 8
-VERSION = "2.8.0"
+VERSION = "2.8.1"
 SEASON = "SEASON 1 \u2014 VOID AWAKENING"
 # Phase 3 online squad modes: host picks at create; Quick Match is FFA only.
 ROOM_MODES = {"ffa": {"max": 8}, "duo": {"max": 4}, "squad": {"max": 8},
@@ -260,6 +262,72 @@ stats = {"visitsTotal": 0, "visitsByDate": {}, "devices": set(),
 _visit_log = {}  # device hash -> monotonic time of last counted visit
 
 
+class StorageError(Exception):
+    """Carries only a safe category, never secret values."""
+
+    def __init__(self, category):
+        super().__init__(category)
+        self.category = category
+
+
+def _clean_env_value(value, key=None):
+    """Clean a pasted env value: whitespace/BOM, surrounding quotes,
+    a leading ``KEY=`` or bare ``=`` prefix (copying the whole line
+    from the Upstash console is the common setup mistake)."""
+    text = str(value or "").strip().strip("\ufeff").strip()
+    for _ in range(4):  # e.g. KEY="value" needs two passes
+        if key and text.upper().startswith(key.upper() + "="):
+            text = text[len(key) + 1:].strip()
+        elif text.startswith("="):
+            text = text[1:].strip()
+        elif len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+            text = text[1:-1].strip()
+        else:
+            break
+    return text
+
+
+def _normalize_upstash_url(value):
+    """Return (url, error_category). Accepts a bare host without
+    https:// and strips a pasted trailing /pipeline."""
+    text = _clean_env_value(value, "UPSTASH_REDIS_REST_URL")
+    if not text:
+        return "", "missing_url"
+    if "://" not in text:
+        text = "https://" + text
+    parsed = urllib.parse.urlparse(text)
+    host = parsed.hostname or ""
+    if (parsed.scheme not in ("http", "https") or not host
+            or "." not in host or any(c.isspace() for c in text)
+            or parsed.username or parsed.password):
+        return "", "bad_url"
+    path = parsed.path.rstrip("/")
+    if path.endswith("/pipeline"):
+        path = path[:-len("/pipeline")]
+    if path:  # REST base URL has no path; anything else is a bad paste
+        return "", "bad_url"
+    return "%s://%s" % (parsed.scheme, parsed.netloc), "ok"
+
+
+def _normalize_upstash_token(value):
+    text = _clean_env_value(value, "UPSTASH_REDIS_REST_TOKEN")
+    if text.lower().startswith("bearer "):
+        text = _clean_env_value(text[7:], "UPSTASH_REDIS_REST_TOKEN")
+    return text
+
+
+def _storage_error_category(exc):
+    if isinstance(exc, StorageError):
+        return exc.category
+    if isinstance(exc, urllib.error.HTTPError):
+        if exc.code in (401, 403):
+            return "auth_failed"
+        if exc.code in (400, 404, 405):
+            return "bad_url"
+        return "network"
+    return "network"
+
+
 def _upstash_transport(url, token, commands):
     """One pipeline call. Returns list of results. Raises on failure."""
     req = urllib.request.Request(
@@ -270,8 +338,14 @@ def _upstash_transport(url, token, commands):
         method="POST")
     with urllib.request.urlopen(req, timeout=4) as resp:
         payload = json.loads(resp.read().decode())
-    return [item.get("result") if isinstance(item, dict) else None
-            for item in payload]
+    if isinstance(payload, dict) and payload.get("error"):
+        raise StorageError("auth_failed")
+    results = []
+    for item in payload if isinstance(payload, list) else []:
+        if isinstance(item, dict) and item.get("error"):
+            raise StorageError("auth_failed")
+        results.append(item.get("result") if isinstance(item, dict) else None)
+    return results
 
 
 class Storage:
@@ -279,10 +353,19 @@ class Storage:
     or when Redis is unreachable (game keeps running either way)."""
 
     def __init__(self, url=None, token=None, transport=None):
-        self.url = url if url is not None else os.environ.get("UPSTASH_REDIS_REST_URL", "")
-        self.token = token if token is not None else os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
+        raw_url = url if url is not None else os.environ.get("UPSTASH_REDIS_REST_URL", "")
+        raw_token = token if token is not None else os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
+        self.url, url_error = _normalize_upstash_url(raw_url)
+        self.token = _normalize_upstash_token(raw_token)
         self.transport = transport or _upstash_transport
         self.connected = False
+        # Safe diagnostic category only — never secret values.
+        if url_error != "ok":
+            self.error = url_error
+        elif not self.token:
+            self.error = "missing_token"
+        else:
+            self.error = "ok"
         self._dirty = False
         self._save_task = None
 
@@ -305,10 +388,12 @@ class Storage:
             lb_raw, stats_raw = self._call(
                 [["GET", STORAGE_KEYS["leaderboard"]],
                  ["GET", STORAGE_KEYS["stats"]]])
-        except Exception:
+        except Exception as exc:
             self.connected = False
+            self.error = _storage_error_category(exc)
             return False
         self.connected = True
+        self.error = "ok"
         try:
             saved_lb = json.loads(lb_raw) if lb_raw else {}
             if isinstance(saved_lb, dict):
@@ -349,10 +434,12 @@ class Storage:
         try:
             self._call([["SET", STORAGE_KEYS["leaderboard"], lb_json],
                         ["SET", STORAGE_KEYS["stats"], stats_json]])
-        except Exception:
+        except Exception as exc:
             self.connected = False
+            self.error = _storage_error_category(exc)
             return False
         self.connected = True
+        self.error = "ok"
         self._dirty = False
         return True
 
@@ -429,6 +516,7 @@ def note_peak(count):
 def stats_payload():
     today = ist_today()
     return {"version": VERSION, "season": SEASON, "storage": storage.mode,
+            "storageError": storage.error,
             "visitsTotal": stats["visitsTotal"],
             "visitsToday": stats["visitsByDate"].get(today, 0),
             "visitsByDate": dict(list(stats["visitsByDate"].items())[-14:]),
@@ -1258,12 +1346,15 @@ def process_request(connection, request):
                            "peakPlayers": max(peak_players, stats["peakPlayers"]),
                            "leaderboard": len(leaderboard),
                            "storage": storage.mode,
+                           "storageError": storage.error,
                            "visits": stats["visitsTotal"]})
         return http_response(200, body, "application/json")
     if path == "/leaderboard":
         body = json.dumps({"season": SEASON, "version": VERSION,
                            "entries": leaderboard_entries(),
-                           "storage": storage.mode, "note": leaderboard_note()})
+                           "storage": storage.mode,
+                           "storageError": storage.error,
+                           "note": leaderboard_note()})
         return http_response(200, body, "application/json")
     if path == "/stats":
         return http_response(200, json.dumps(stats_payload()), "application/json")
@@ -1311,9 +1402,9 @@ def process_request(connection, request):
 async def main():
     if storage.configured:
         await asyncio.to_thread(storage.load)
-        print(f"Phase 9 storage: {storage.mode} "
-              f"(leaderboard {len(leaderboard)}, visits {stats['visitsTotal']})",
-              flush=True)
+    print(f"Phase 9 storage: {storage.mode} storageError={storage.error} "
+          f"(leaderboard {len(leaderboard)}, visits {stats['visitsTotal']})",
+          flush=True)
     async with serve(handler, "0.0.0.0", PORT, process_request=process_request):
         print(f"VOID STRIKES X server on http://0.0.0.0:{PORT}  (ws path: /ws)", flush=True)
         await asyncio.Future()

@@ -424,7 +424,13 @@ match_over), BR duo pairs/friendly-fire/team radio, late-joiner
 spectator, plus an in-process shortened-zone loop test proving shrink +
 zone damage + last-alive win.
 
-## Phase 9 (v2.8.0) — Persistent Leaderboard + Visitor Counts
+## Phase 9 (v2.8.0, hotfix v2.8.1) — Persistent Leaderboard + Visitor Counts
+
+v2.8.1 storage hotfix: Upstash env values are cleaned (whitespace,
+surrounding quotes, `KEY=`/`=` prefix, missing `https://`, `Bearer `)
+and `/health` + `/stats` report a safe `storageError` category only
+(`missing_url`/`missing_token`/`bad_url`/`auth_failed`/`network`/`ok`)
+— never secret values.
 
 - **Storage layer** (`backend/server.py`): when the Render env vars
   `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` are set (free

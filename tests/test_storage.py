@@ -117,6 +117,43 @@ def main():
     assert down.save_now() is False and down.mode == "memory"
     assert server.leaderboard_entries()[0]["name"] == "TESTER"
     print("PASS unreachable Redis falls back to memory, state intact")
+    assert down.error == "network"
+
+    # 5. v2.8.1 hotfix: pasted env values are cleaned (quotes, KEY=
+    # prefix, bare =, missing https://, Bearer, trailing /pipeline).
+    fake2 = FakeRedis()
+    messy = server.Storage(
+        url='  UPSTASH_REDIS_REST_URL="fake.upstash.io/pipeline"  ',
+        token="  = 'Bearer fake-token'  ",
+        transport=fake2.transport)
+    assert messy.url == "https://fake.upstash.io", messy.url
+    assert messy.token == "fake-token"
+    assert messy.configured and messy.error == "ok"
+    assert messy.save_now() is True and messy.error == "ok"
+    messy2 = server.Storage(url="'https://fake.upstash.io/'",
+                            token='UPSTASH_REDIS_REST_TOKEN="fake-token"',
+                            transport=fake2.transport)
+    assert messy2.load() is True and messy2.mode == "connected"
+    print("PASS quoted / KEY= / no-https env values cleaned")
+
+    # 6. Safe diagnostic categories, never secret values.
+    assert server.Storage(url="", token="x").error == "missing_url"
+    assert server.Storage(url="https://fake.upstash.io",
+                          token="  ").error == "missing_token"
+    assert server.Storage(url="redis://fake.upstash.io:6379",
+                          token="x").error == "bad_url"
+    assert server.Storage(url="not a url", token="x").error == "bad_url"
+    import urllib.error
+    def denied(url, token, commands):
+        raise urllib.error.HTTPError(url, 401, "denied", {}, None)
+    auth = server.Storage(url="https://fake.upstash.io",
+                          token="secret-token-value", transport=denied)
+    assert auth.load() is False and auth.error == "auth_failed"
+    assert auth.save_now() is False and auth.error == "auth_failed"
+    payload = server.stats_payload()
+    assert payload["storageError"] == server.storage.error
+    assert "secret-token-value" not in json.dumps(payload)
+    print("PASS storageError categories (no secrets leaked)")
 
     print("ALL PHASE 9 STORAGE TESTS PASS")
 
